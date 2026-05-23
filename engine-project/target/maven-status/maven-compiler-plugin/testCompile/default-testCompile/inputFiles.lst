@@ -1,0 +1,10 @@
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/storage/DiskManagerTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/record/RecordFileHandleTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/storage/ClockReplacerTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/system/RecordManagerTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/meta/MetaManagerTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/system/TransactionManagerTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/value/ValueComparerTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/record/BitMapTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/storage/BufferPoolTest.java
+/home/fzx012/workspace/Database/project2/engine-project/src/test/java/storage/LRUReplacerTest.java
