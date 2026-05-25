@@ -116,7 +116,20 @@ public class LogicalPlanner {
         if (plainSelect.getWhere() != null) {
             root = new LogicalFilterOperator(root, plainSelect.getWhere());
         }
-        root = new LogicalProjectOperator(root, plainSelect.getSelectItems());
+        
+        boolean isAggregate = false;
+        for (SelectItem<?> item : plainSelect.getSelectItems()) {
+            if (item.getExpression() instanceof net.sf.jsqlparser.expression.Function) {
+                isAggregate = true;
+                break;
+            }
+        }
+        
+        if (isAggregate) {
+            root = new edu.sustech.cs307.logicalOperator.LogicalAggregateOperator(root, plainSelect.getSelectItems());
+        } else {
+            root = new LogicalProjectOperator(root, plainSelect.getSelectItems());
+        }
         return root;
     }
 

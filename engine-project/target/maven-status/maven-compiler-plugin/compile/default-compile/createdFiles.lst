@@ -25,6 +25,7 @@ edu/sustech/cs307/optimizer/LogicalPlanner.class
 edu/sustech/cs307/physicalOperator/ProjectOperator.class
 edu/sustech/cs307/record/BitMap.class
 edu/sustech/cs307/value/ValueType.class
+edu/sustech/cs307/tuple/AggregateTuple.class
 edu/sustech/cs307/record/RecordFileHeader.class
 edu/sustech/cs307/meta/TableMeta$IndexType.class
 edu/sustech/cs307/storage/replacer/ClockReplacer.class
@@ -40,6 +41,7 @@ edu/sustech/cs307/physicalOperator/NestedLoopJoinOperator.class
 edu/sustech/cs307/physicalOperator/FilterOperator.class
 edu/sustech/cs307/logicalOperator/ddl/CreateTableExecutor.class
 edu/sustech/cs307/tuple/Tuple.class
+edu/sustech/cs307/physicalOperator/AggregateOperator.class
 edu/sustech/cs307/storage/PagePosition.class
 edu/sustech/cs307/storage/DiskManager.class
 edu/sustech/cs307/physicalOperator/SeqScanOperator.class
@@ -61,4 +63,5 @@ edu/sustech/cs307/tuple/ProjectTuple.class
 edu/sustech/cs307/physicalOperator/IndexScanOperator.class
 edu/sustech/cs307/logicalOperator/LogicalOperator.class
 edu/sustech/cs307/exception/ExceptionTypes.class
+edu/sustech/cs307/logicalOperator/LogicalAggregateOperator.class
 edu/sustech/cs307/physicalOperator/InMemoryIndexScanOperator.class

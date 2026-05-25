@@ -32,6 +32,8 @@ public class PhysicalPlanner {
             return handleJoin(dbManager, joinOperator);
         } else if (logicalOp instanceof LogicalProjectOperator projectOperator) {
             return handleProject(dbManager, projectOperator);
+        } else if (logicalOp instanceof edu.sustech.cs307.logicalOperator.LogicalAggregateOperator aggOperator) {
+            return handleAggregate(dbManager, aggOperator);
         } else if (logicalOp instanceof LogicalInsertOperator insertOperator) {
             return handleInsert(dbManager, insertOperator);
         } else if (logicalOp instanceof LogicalUpdateOperator updateOperator) {
@@ -84,6 +86,12 @@ public class PhysicalPlanner {
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalProjectOp.getChild());
         return new ProjectOperator(inputOp, logicalProjectOp.getOutputSchema());
+    }
+
+    private static PhysicalOperator handleAggregate(DBManager dbManager, edu.sustech.cs307.logicalOperator.LogicalAggregateOperator logicalAggOp)
+            throws DBException {
+        PhysicalOperator inputOp = generateOperator(dbManager, logicalAggOp.getChild());
+        return new edu.sustech.cs307.physicalOperator.AggregateOperator(inputOp, logicalAggOp.getSelectItems(), logicalAggOp.getOutputSchema());
     }
 
     /**
