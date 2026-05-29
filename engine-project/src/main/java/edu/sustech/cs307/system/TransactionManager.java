@@ -1,59 +1,129 @@
 package edu.sustech.cs307.system;
 
-import edu.sustech.cs307.exception.DBException;
-import edu.sustech.cs307.exception.ExceptionTypes;
-
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayDeque;
+import java.util.Deque;
 
+import edu.sustech.cs307.exception.DBException;
+import edu.sustech.cs307.exception.ExceptionTypes;
 
 public class TransactionManager {
 
+    private record SavepointEntry(String name, Path snapshot) {
+    }
+
     private final DBManager dbManager;
     private Path transactionSnapshot;
-
+    private final Deque<SavepointEntry> savepoints = new ArrayDeque<>();
+    private boolean inTransaction;
 
     public TransactionManager(DBManager dbManager) {
         this.dbManager = dbManager;
     }
 
-
     public void begin() throws DBException {
+        if (inTransaction) {
+            throw new DBException(ExceptionTypes.TransactionAlreadyActive());
+        }
         transactionSnapshot = createSnapshot();
-        //TODO: Complete the method
+        savepoints.clear();
+        inTransaction = true;
     }
-
 
     public void commit() throws DBException {
+        if (!inTransaction) {
+            return;
+        }
         dbManager.persistRuntimeState();
-        //TODO: Complete the method.
+        cleanupTransaction();
     }
-
 
     public void rollback() throws DBException {
-       //TODO: finish roll back
-        throw new UnsupportedOperationException("TODO: implement rollback in TransactionManager_framework");
+        if (!inTransaction) {
+            return;
+        }
+        dbManager.restoreFromSnapshot(transactionSnapshot);
+        cleanupTransaction();
     }
-
 
     public void savepoint(String savepointName) throws DBException {
-        //TODO: finish save point
-        throw new UnsupportedOperationException("TODO: implement savepoint in TransactionManager_framework");
-
+        if (!inTransaction) {
+            throw new DBException(ExceptionTypes.TransactionRequired());
+        }
+        savepoints.push(new SavepointEntry(savepointName, createSnapshot()));
     }
-
 
     public void rollbackToSavepoint(String savepointName) throws DBException {
-        //TODO: rollbackToSavepoint
-        throw new UnsupportedOperationException("TODO: implement rollbackToSavepoint in TransactionManager_framework");
+        if (!inTransaction) {
+            throw new DBException(ExceptionTypes.TransactionRequired());
+        }
+
+        Deque<SavepointEntry> popped = new ArrayDeque<>();
+        SavepointEntry target = null;
+
+        while (!savepoints.isEmpty()) {
+            SavepointEntry entry = savepoints.pop();
+            if (entry.name().equals(savepointName)) {
+                target = entry;
+                break;
+            }
+            popped.push(entry);
+            deleteSnapshotDirectory(entry.snapshot());
+        }
+
+        if (target == null) {
+            while (!popped.isEmpty()) {
+                savepoints.push(popped.pop());
+            }
+            throw new DBException(ExceptionTypes.SavepointDoesNotExist(savepointName));
+        }
+
+        dbManager.restoreFromSnapshot(target.snapshot());
+        savepoints.push(target);
     }
 
-
     public void releaseSavepoint(String savepointName) throws DBException {
-        //TODO: releaseSavepoint
-        throw new UnsupportedOperationException("TODO: implement releaseSavepoint in TransactionManager_framework");
+        if (!inTransaction) {
+            throw new DBException(ExceptionTypes.TransactionRequired());
+        }
+
+        Deque<SavepointEntry> popped = new ArrayDeque<>();
+        SavepointEntry target = null;
+
+        while (!savepoints.isEmpty()) {
+            SavepointEntry entry = savepoints.pop();
+            if (entry.name().equals(savepointName)) {
+                target = entry;
+                break;
+            }
+            popped.push(entry);
+        }
+
+        if (target == null) {
+            while (!popped.isEmpty()) {
+                savepoints.push(popped.pop());
+            }
+            throw new DBException(ExceptionTypes.SavepointDoesNotExist(savepointName));
+        }
+
+        deleteSnapshotDirectory(target.snapshot());
+        while (!popped.isEmpty()) {
+            savepoints.push(popped.pop());
+        }
+    }
+
+    private void cleanupTransaction() {
+        if (transactionSnapshot != null) {
+            deleteSnapshotDirectory(transactionSnapshot);
+            transactionSnapshot = null;
+        }
+        while (!savepoints.isEmpty()) {
+            deleteSnapshotDirectory(savepoints.pop().snapshot());
+        }
+        inTransaction = false;
     }
 
     private Path createSnapshot() throws DBException {
@@ -70,6 +140,18 @@ public class TransactionManager {
 
     private Path getDbRoot() {
         return Path.of(dbManager.getDiskManager().getCurrentDir());
+    }
+
+    private void deleteSnapshotDirectory(Path snapshotDir) {
+        if (snapshotDir == null) {
+            return;
+        }
+        try (var paths = Files.walk(snapshotDir)) {
+            for (Path path : paths.sorted((a, b) -> b.compareTo(a)).toList()) {
+                Files.deleteIfExists(path);
+            }
+        } catch (IOException ignored) {
+        }
     }
 
     private void copyDirectoryContents(Path sourceRoot, Path targetRoot) throws IOException {

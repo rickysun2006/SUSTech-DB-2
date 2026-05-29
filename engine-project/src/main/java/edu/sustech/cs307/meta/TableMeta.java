@@ -1,14 +1,15 @@
 package edu.sustech.cs307.meta;
 
-import com.fasterxml.jackson.annotation.JsonCreator;
-import com.fasterxml.jackson.annotation.JsonProperty;
-import edu.sustech.cs307.exception.DBException;
-import edu.sustech.cs307.exception.ExceptionTypes;
-import com.fasterxml.jackson.annotation.JsonIgnore;
-
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
+
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import edu.sustech.cs307.exception.DBException;
+import edu.sustech.cs307.exception.ExceptionTypes;
 
 public class TableMeta {
     public String tableName;
@@ -17,7 +18,7 @@ public class TableMeta {
     @JsonIgnore
     public Map<String, ColumnMeta> columns; // 列名 -> 列的元数据
 
-    private Map<String, IndexType> indexes; // 索引信息
+    private Map<String, IndexMeta> indexes; // 索引信息
 
     private Map<String, Integer> column_rank;
 
@@ -42,11 +43,11 @@ public class TableMeta {
     }
 
     @JsonCreator
-    public TableMeta(@JsonProperty("tableName") String tableName, @JsonProperty("columns_list") ArrayList<ColumnMeta> columns_list, @JsonProperty("indexes")  Map<String, IndexType> indexes) {
+    public TableMeta(@JsonProperty("tableName") String tableName, @JsonProperty("columns_list") ArrayList<ColumnMeta> columns_list, @JsonProperty("indexes") Map<String, IndexMeta> indexes) {
         this.tableName = tableName;
         this.columns_list = columns_list;
         this.columns = new HashMap<>();
-        this.indexes = indexes;
+        this.indexes = indexes == null ? new HashMap<>() : indexes;
         for (var column : columns_list) {
             this.columns.put(column.name, column);
         }
@@ -57,7 +58,11 @@ public class TableMeta {
         if (this.columns.containsKey(columnName)) {
             throw new DBException(ExceptionTypes.ColumnAlreadyExist(columnName));
         }
+        if (this.columns_list == null) {
+            this.columns_list = new ArrayList<>();
+        }
         this.columns.put(columnName, column);
+        this.columns_list.add(column);
     }
 
     public void dropColumn(String columnName) throws DBException {
@@ -65,6 +70,10 @@ public class TableMeta {
             throw new DBException(ExceptionTypes.ColumnDoesNotExist(columnName));
         }
         this.columns.remove(columnName);
+        if (this.columns_list != null) {
+            this.columns_list.removeIf(column -> column.name.equalsIgnoreCase(columnName));
+        }
+        getIndexes().entrySet().removeIf(entry -> entry.getValue().columnName.equalsIgnoreCase(columnName));
     }
 
     public ColumnMeta getColumnMeta(String columnName) {
@@ -90,11 +99,32 @@ public class TableMeta {
         return this.columns.containsKey(columnName);
     }
 
-    public Map<String, IndexType> getIndexes() {
+    public Map<String, IndexMeta> getIndexes() {
+        if (indexes == null) {
+            indexes = new HashMap<>();
+        }
         return indexes;
     }
 
-    public void setIndexes(Map<String, IndexType> indexes) {
-        this.indexes = indexes;
+    public void setIndexes(Map<String, IndexMeta> indexes) {
+        this.indexes = indexes == null ? new HashMap<>() : indexes;
+    }
+
+    public void addIndex(IndexMeta indexMeta) throws DBException {
+        if (getIndexes().containsKey(indexMeta.indexName)) {
+            throw new DBException(ExceptionTypes.IndexAlreadyExist(indexMeta.indexName));
+        }
+        getIndexes().put(indexMeta.indexName, indexMeta);
+    }
+
+    public void removeIndex(String indexName) throws DBException {
+        if (!getIndexes().containsKey(indexName)) {
+            throw new DBException(ExceptionTypes.IndexDoesNotExist(indexName));
+        }
+        getIndexes().remove(indexName);
+    }
+
+    public IndexMeta getIndexMeta(String indexName) {
+        return getIndexes().get(indexName);
     }
 }

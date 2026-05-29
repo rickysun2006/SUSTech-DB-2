@@ -1,9 +1,12 @@
 package edu.sustech.cs307.physicalOperator;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.meta.ColumnMeta;
+import edu.sustech.cs307.record.RID;
 import edu.sustech.cs307.system.DBManager;
-import edu.sustech.cs307.tuple.TableTuple;
 import edu.sustech.cs307.tuple.TempTuple;
 import edu.sustech.cs307.tuple.Tuple;
 import edu.sustech.cs307.value.Value;
@@ -11,19 +14,18 @@ import edu.sustech.cs307.value.ValueType;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
-import java.util.List;
-import java.util.ArrayList;
-
 public class InsertOperator implements PhysicalOperator {
-    private final String data_file;
+    private final String tableName;
+    private final List<String> columnNames;
     private final List<Value> values;
     private final DBManager dbManager;
     private final int columnSize;
     private int rowCount;
     private boolean outputed;
 
-    public InsertOperator(String data_file, List<String> columnNames, List<Value> values, DBManager dbManager) {
-        this.data_file = data_file;
+    public InsertOperator(String tableName, List<String> columnNames, List<Value> values, DBManager dbManager) {
+        this.tableName = tableName;
+        this.columnNames = columnNames;
         this.values = values;
         this.dbManager = dbManager;
         this.columnSize = columnNames.size();
@@ -38,22 +40,19 @@ public class InsertOperator implements PhysicalOperator {
 
     @Override
     public void Begin() throws DBException {
-        try {
-            var fileHandle = dbManager.getRecordManager().OpenFile(data_file);
-            // Serialize values to ByteBuf
+        var fileHandle = dbManager.getRecordManager().OpenFile(tableName);
+        for (int rowStart = 0; rowStart < values.size(); rowStart += columnSize) {
             ByteBuf buffer = Unpooled.buffer();
-            for (int i = 0; i < values.size(); i++) {
-                buffer.writeBytes(values.get(i).ToByte());
-                if ((columnSize == 1) || ((i + 1) % columnSize == 0 && i != 0)) {
-                    fileHandle.InsertRecord(buffer);
-                    buffer.clear();
-                }
+            List<Value> rowValues = new ArrayList<>();
+            for (int j = 0; j < columnSize; j++) {
+                Value value = values.get(rowStart + j);
+                buffer.writeBytes(value.ToByte());
+                rowValues.add(value);
             }
-            this.rowCount = values.size() / columnSize;
-        } catch (Exception e) {
-            throw new RuntimeException(
-                    "Failed to insert record: " + e.getMessage() + "\n");
+            RID rid = fileHandle.InsertRecord(buffer);
+            dbManager.getIndexManager().onInsert(tableName, rid, columnNames, rowValues);
         }
+        this.rowCount = values.size() / columnSize;
     }
 
     @Override
@@ -77,13 +76,5 @@ public class InsertOperator implements PhysicalOperator {
         ArrayList<ColumnMeta> outputSchema = new ArrayList<>();
         outputSchema.add(new ColumnMeta("insert", "numberOfInsertRows", ValueType.INTEGER, 0, 0));
         return outputSchema;
-    }
-
-    public void reset() {
-        // nothing to do
-    }
-
-    public Tuple getNextTuple() {
-        return null;
     }
 }

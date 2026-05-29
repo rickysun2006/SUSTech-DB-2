@@ -1,31 +1,52 @@
 package edu.sustech.cs307.physicalOperator;
 
-import net.sf.jsqlparser.expression.Expression;
-import edu.sustech.cs307.meta.ColumnMeta;
-import edu.sustech.cs307.tuple.Tuple;
 import java.util.ArrayList;
 import java.util.Collection;
 
-import edu.sustech.cs307.exception.DBException;
 import org.pmw.tinylog.Logger;
+
+import edu.sustech.cs307.exception.DBException;
+import edu.sustech.cs307.meta.ColumnMeta;
+import edu.sustech.cs307.optimizer.ExpressionEvaluator;
+import edu.sustech.cs307.system.DBManager;
+import edu.sustech.cs307.tuple.Tuple;
+import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.expression.operators.conditional.AndExpression;
 
 public class FilterOperator implements PhysicalOperator {
     private PhysicalOperator child;
     private Expression whereExpr;
+    private final DBManager dbManager;
     private Tuple currentTuple;
     private boolean isOpen = false;
     // 标记是否已经准备好下一个元组
     private boolean readyForNext = false;
 
-    public FilterOperator(PhysicalOperator child, Expression whereExpr) {
+    public FilterOperator(PhysicalOperator child, Expression whereExpr, DBManager dbManager) {
         this.child = child;
         this.whereExpr = whereExpr;
+        this.dbManager = dbManager;
     }
 
-    public FilterOperator(PhysicalOperator child, Collection<Expression> whereExpr) {
+    public FilterOperator(PhysicalOperator child, Collection<Expression> whereExpr, DBManager dbManager) {
         this.child = child;
-        // 只使用第一个表达式，简化逻辑
-        this.whereExpr = whereExpr.iterator().next();
+        this.whereExpr = combineExpressions(whereExpr);
+        this.dbManager = dbManager;
+    }
+
+    private static Expression combineExpressions(Collection<Expression> expressions) {
+        if (expressions == null || expressions.isEmpty()) {
+            return null;
+        }
+        Expression combined = null;
+        for (Expression expression : expressions) {
+            if (combined == null) {
+                combined = expression;
+            } else {
+                combined = new AndExpression(combined, expression);
+            }
+        }
+        return combined;
     }
 
     @Override
@@ -86,7 +107,7 @@ public class FilterOperator implements PhysicalOperator {
             Tuple tuple = child.Current();
 
             // 如果元组不为空且满足条件，则设置为当前元组并标记为已准备好
-            if (tuple != null && tuple.eval_expr(whereExpr)) {
+            if (tuple != null && (whereExpr == null || ExpressionEvaluator.evaluate(tuple, whereExpr, dbManager))) {
                 Logger.debug("FilterOperator找到匹配的元组: " + tuple);
                 currentTuple = tuple;
                 readyForNext = true;

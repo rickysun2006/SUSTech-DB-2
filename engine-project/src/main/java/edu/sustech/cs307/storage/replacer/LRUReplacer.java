@@ -1,6 +1,8 @@
 package edu.sustech.cs307.storage.replacer;
 
-import java.util.*;
+import java.util.HashSet;
+import java.util.LinkedList;
+import java.util.Set;
 
 public class LRUReplacer implements PageReplacer {
 
@@ -55,5 +57,12 @@ public class LRUReplacer implements PageReplacer {
 
     public int size() {
         return pinnedFrames.size() + unpinnedFrames.size();
+    }
+
+    @Override
+    public void reset() {
+        pinnedFrames.clear();
+        unpinnedFrames.clear();
+        LRUList.clear();
     }
 }

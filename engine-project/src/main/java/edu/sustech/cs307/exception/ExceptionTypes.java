@@ -1,6 +1,6 @@
 package edu.sustech.cs307.exception;
-import net.sf.jsqlparser.expression.Expression;
 import edu.sustech.cs307.value.ValueType;
+import net.sf.jsqlparser.expression.Expression;
 
 public enum ExceptionTypes {
     WRONG_COMPARISON_TYPE,
@@ -21,7 +21,12 @@ public enum ExceptionTypes {
     INSERT_COLUMN_NAME_NOT_MATCH,
     INSERT_COLUMN_TYPE_NOT_MATCH,
     GET_VALUE_FROM_TEMP_TUPLE,
-    NOT_SUPPORTED_OPERATION
+    NOT_SUPPORTED_OPERATION,
+    TRANSACTION_REQUIRED,
+    TRANSACTION_ALREADY_ACTIVE,
+    SAVEPOINT_DOES_NOT_EXIST,
+    INDEX_ALREADY_EXIST,
+    INDEX_DOES_NOT_EXIST
     ;
 
     private String error_result;
@@ -154,5 +159,33 @@ public enum ExceptionTypes {
                 String.format("Unsupported operation: %s", expression)
         );
         return NOT_SUPPORTED_OPERATION;
+    }
+
+    static public ExceptionTypes TransactionRequired() {
+        TRANSACTION_REQUIRED.SetErrorResult("TRANSACTION_REQUIRED: Savepoint commands require an active transaction");
+        return TRANSACTION_REQUIRED;
+    }
+
+    static public ExceptionTypes TransactionAlreadyActive() {
+        TRANSACTION_ALREADY_ACTIVE.SetErrorResult("TRANSACTION_ALREADY_ACTIVE: A transaction is already active");
+        return TRANSACTION_ALREADY_ACTIVE;
+    }
+
+    static public ExceptionTypes SavepointDoesNotExist(String savepointName) {
+        SAVEPOINT_DOES_NOT_EXIST.SetErrorResult(
+                String.format("SAVEPOINT_DOES_NOT_EXIST: Savepoint %s does not exist", savepointName));
+        return SAVEPOINT_DOES_NOT_EXIST;
+    }
+
+    static public ExceptionTypes IndexAlreadyExist(String indexName) {
+        INDEX_ALREADY_EXIST.SetErrorResult(
+                String.format("Index already exists: %s", indexName));
+        return INDEX_ALREADY_EXIST;
+    }
+
+    static public ExceptionTypes IndexDoesNotExist(String indexName) {
+        INDEX_DOES_NOT_EXIST.SetErrorResult(
+                String.format("Index does not exist: %s", indexName));
+        return INDEX_DOES_NOT_EXIST;
     }
 }

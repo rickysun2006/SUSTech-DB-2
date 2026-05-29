@@ -1,19 +1,20 @@
 package edu.sustech.cs307.physicalOperator;
 
+import java.nio.ByteBuffer;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.exception.ExceptionTypes;
 import edu.sustech.cs307.meta.ColumnMeta;
 import edu.sustech.cs307.meta.TabCol;
+import edu.sustech.cs307.optimizer.ExpressionEvaluator;
 import edu.sustech.cs307.record.RecordFileHandle;
+import edu.sustech.cs307.system.DBManager;
 import edu.sustech.cs307.tuple.TableTuple;
 import edu.sustech.cs307.tuple.TempTuple;
 import edu.sustech.cs307.tuple.Tuple;
-
-import java.nio.ByteBuffer;
-import java.util.Arrays;
-import java.util.List;
-import java.util.ArrayList;
-
 import edu.sustech.cs307.value.Value;
 import edu.sustech.cs307.value.ValueType;
 import io.netty.buffer.ByteBuf;
@@ -26,12 +27,13 @@ public class UpdateOperator implements PhysicalOperator {
     private final String tableName;
     private final UpdateSet updateSet;
     private final Expression whereExpr;
+    private final DBManager dbManager;
 
     private int updateCount;
     private boolean isDone;
 
     public UpdateOperator(PhysicalOperator inputOperator, String tableName, UpdateSet updateSet,
-                          Expression whereExpr) {
+                          Expression whereExpr, DBManager dbManager) {
         if (!(inputOperator instanceof SeqScanOperator seqScanOperator)) {
             throw new RuntimeException("The delete operator only accepts SeqScanOperator as input");
         }
@@ -39,6 +41,7 @@ public class UpdateOperator implements PhysicalOperator {
         this.tableName = tableName;
         this.updateSet = updateSet;
         this.whereExpr = whereExpr;
+        this.dbManager = dbManager;
         this.updateCount = 0;
         this.isDone = false;
     }
@@ -57,7 +60,7 @@ public class UpdateOperator implements PhysicalOperator {
             seqScanOperator.Next();
             TableTuple tuple = (TableTuple) seqScanOperator.Current();
 
-            if (whereExpr == null || tuple.eval_expr(whereExpr)) {
+            if (whereExpr == null || ExpressionEvaluator.evaluate(tuple, whereExpr, dbManager)) {
                 Value[] oldValues = tuple.getValues();
                 List<Value> newValues = new ArrayList<>(Arrays.asList(oldValues));
                 TabCol[] schema = tuple.getTupleSchema();
@@ -93,6 +96,12 @@ public class UpdateOperator implements PhysicalOperator {
                 }
 
                 fileHandle.UpdateRecord(tuple.getRID(), buffer);
+                dbManager.getIndexManager().onUpdate(
+                        tableName,
+                        schema,
+                        oldValues,
+                        newValues.toArray(new Value[0]),
+                        tuple.getRID());
                 updateCount++;
             }
         }

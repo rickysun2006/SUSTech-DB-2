@@ -1,15 +1,34 @@
 package edu.sustech.cs307.optimizer;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
+
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.exception.ExceptionTypes;
-import edu.sustech.cs307.logicalOperator.*;
-import edu.sustech.cs307.physicalOperator.*;
+import edu.sustech.cs307.logicalOperator.LogicalFilterOperator;
+import edu.sustech.cs307.logicalOperator.LogicalIndexScanOperator;
+import edu.sustech.cs307.logicalOperator.LogicalInsertOperator;
+import edu.sustech.cs307.logicalOperator.LogicalJoinOperator;
+import edu.sustech.cs307.logicalOperator.LogicalOperator;
+import edu.sustech.cs307.logicalOperator.LogicalProjectOperator;
+import edu.sustech.cs307.logicalOperator.LogicalSortOperator;
+import edu.sustech.cs307.logicalOperator.LogicalTableScanOperator;
+import edu.sustech.cs307.logicalOperator.LogicalUpdateOperator;
+import edu.sustech.cs307.meta.ColumnMeta;
+import edu.sustech.cs307.meta.TableMeta;
+import edu.sustech.cs307.physicalOperator.BPlusTreeIndexScanOperator;
+import edu.sustech.cs307.physicalOperator.FilterOperator;
+import edu.sustech.cs307.physicalOperator.InsertOperator;
+import edu.sustech.cs307.physicalOperator.NestedLoopJoinOperator;
+import edu.sustech.cs307.physicalOperator.PhysicalOperator;
+import edu.sustech.cs307.physicalOperator.ProjectOperator;
+import edu.sustech.cs307.physicalOperator.SeqScanOperator;
+import edu.sustech.cs307.physicalOperator.SortOperator;
+import edu.sustech.cs307.physicalOperator.UpdateOperator;
 import edu.sustech.cs307.system.DBManager;
 import edu.sustech.cs307.value.Value;
 import edu.sustech.cs307.value.ValueType;
-import edu.sustech.cs307.meta.ColumnMeta;
-import edu.sustech.cs307.meta.TableMeta;
-
 import net.sf.jsqlparser.expression.DoubleValue;
 import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.LongValue;
@@ -18,14 +37,12 @@ import net.sf.jsqlparser.expression.operators.relational.ExpressionList;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
 import net.sf.jsqlparser.statement.select.Values;
 
-import java.util.ArrayList;
-import java.util.Collection;
-import java.util.List;
-
 public class PhysicalPlanner {
     public static PhysicalOperator generateOperator(DBManager dbManager, LogicalOperator logicalOp) throws DBException {
         if (logicalOp instanceof LogicalTableScanOperator tableScanOperator) {
             return handleTableScan(dbManager, tableScanOperator);
+        } else if (logicalOp instanceof LogicalIndexScanOperator indexScanOperator) {
+            return handleIndexScan(dbManager, indexScanOperator);
         } else if (logicalOp instanceof LogicalFilterOperator filterOperator) {
             return handleFilter(dbManager, filterOperator);
         } else if (logicalOp instanceof LogicalJoinOperator joinOperator) {
@@ -34,6 +51,8 @@ public class PhysicalPlanner {
             return handleProject(dbManager, projectOperator);
         } else if (logicalOp instanceof edu.sustech.cs307.logicalOperator.LogicalAggregateOperator aggOperator) {
             return handleAggregate(dbManager, aggOperator);
+        } else if (logicalOp instanceof LogicalSortOperator sortOperator) {
+            return handleSort(dbManager, sortOperator);
         } else if (logicalOp instanceof LogicalInsertOperator insertOperator) {
             return handleInsert(dbManager, insertOperator);
         } else if (logicalOp instanceof LogicalUpdateOperator updateOperator) {
@@ -47,27 +66,22 @@ public class PhysicalPlanner {
 
     private static PhysicalOperator handleTableScan(DBManager dbManager, LogicalTableScanOperator logicalTableScanOp) {
         String tableName = logicalTableScanOp.getTableName();
-        TableMeta tableMeta;
-        try {
-            tableMeta = dbManager.getMetaManager().getTable(tableName);
-        } catch (DBException e) {
-            // Fallback to SeqScan if TableMeta cannot be retrieved
-            return new SeqScanOperator(tableName, dbManager);
-        }
+        return new SeqScanOperator(tableName, dbManager);
+    }
 
-        // Check if index exists for the table (for now, assume RBTreeIndex always
-        // exists if index is defined)
-        if (tableMeta.getIndexes() != null && !tableMeta.getIndexes().isEmpty()) {
-            throw new RuntimeException("unimplement");
-        } else {
-            return new SeqScanOperator(tableName, dbManager);
-        }
+    private static PhysicalOperator handleIndexScan(DBManager dbManager,
+                                                    LogicalIndexScanOperator logicalIndexScanOp) {
+        return new BPlusTreeIndexScanOperator(
+                logicalIndexScanOp.getTableName(),
+                logicalIndexScanOp.getIndexName(),
+                logicalIndexScanOp.getLookupValue(),
+                dbManager);
     }
 
     private static PhysicalOperator handleFilter(DBManager dbManager, LogicalFilterOperator logicalFilterOp)
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalFilterOp.getChild());
-        return new FilterOperator(inputOp, logicalFilterOp.getWhereExpr());
+        return new FilterOperator(inputOp, logicalFilterOp.getWhereExpr(), dbManager);
     }
 
     private static PhysicalOperator handleJoin(DBManager dbManager, LogicalJoinOperator logicalJoinOp)
@@ -77,7 +91,7 @@ public class PhysicalPlanner {
         PhysicalOperator joinOp = new NestedLoopJoinOperator(leftOp, rightOp, logicalJoinOp.getJoinExprs());
 
         Collection<Expression> joinFilters = logicalJoinOp.getJoinExprs();
-        PhysicalOperator finalOp = new FilterOperator(joinOp, joinFilters);
+        PhysicalOperator finalOp = new FilterOperator(joinOp, joinFilters, dbManager);
 
         return finalOp;
     }
@@ -91,7 +105,17 @@ public class PhysicalPlanner {
     private static PhysicalOperator handleAggregate(DBManager dbManager, edu.sustech.cs307.logicalOperator.LogicalAggregateOperator logicalAggOp)
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalAggOp.getChild());
-        return new edu.sustech.cs307.physicalOperator.AggregateOperator(inputOp, logicalAggOp.getSelectItems(), logicalAggOp.getOutputSchema());
+        return new edu.sustech.cs307.physicalOperator.AggregateOperator(
+                inputOp,
+                logicalAggOp.getSelectItems(),
+                logicalAggOp.getGroupByExprs(),
+                logicalAggOp.getOutputSchema());
+    }
+
+    private static PhysicalOperator handleSort(DBManager dbManager, LogicalSortOperator logicalSortOp)
+            throws DBException {
+        PhysicalOperator inputOp = generateOperator(dbManager, logicalSortOp.getChild());
+        return new SortOperator(inputOp, logicalSortOp.getOrderByElements());
     }
 
     /**
@@ -201,6 +225,6 @@ public class PhysicalPlanner {
         if (logicalUpdateOp.getColumns().size() != 1 ) {
             throw new DBException(ExceptionTypes.InvalidSQL("INSERT", "Unsupported expression list"));
         }
-        return new UpdateOperator(scanner, logicalUpdateOp.getTableName(), logicalUpdateOp.getColumns().get(0), logicalUpdateOp.getExpression());
+        return new UpdateOperator(scanner, logicalUpdateOp.getTableName(), logicalUpdateOp.getColumns().get(0), logicalUpdateOp.getExpression(), dbManager);
     }
 }

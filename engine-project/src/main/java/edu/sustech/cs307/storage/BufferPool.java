@@ -1,12 +1,14 @@
 package edu.sustech.cs307.storage;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.LinkedList;
+import java.util.Map;
+
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.storage.replacer.LRUReplacer;
-import edu.sustech.cs307.storage.replacer.ClockReplacer;
-
 import edu.sustech.cs307.storage.replacer.PageReplacer;
-
-import java.util.*;
 
 /**
  * BufferPool 类实现了一个缓冲池，用于管理页面的缓存。
@@ -203,10 +205,14 @@ public class BufferPool {
      * @throws DBException 如果在刷新过程中发生数据库异常
      */
     public void FlushAllPages(String filename) throws DBException {
+        boolean flushAll = filename == null || filename.equals("");
         for (Map.Entry<PagePosition, Integer> entry : this.pageMap.entrySet()) {
             PagePosition position = entry.getKey();
             Integer frame_id = entry.getValue();
-            if (filename.equals("") || position.filename.equals(filename)) {
+            if (position.filename == null) {
+                continue;
+            }
+            if (flushAll || position.filename.equals(filename)) {
                 Page page = pages.get(frame_id);
                 diskManager.FlushPage(page);
                 page.dirty = false;
@@ -230,6 +236,23 @@ public class BufferPool {
         for (PagePosition position : positions) {
             DeletePage(position);
         }
+    }
+
+    /**
+     * Clears all cached pages so the buffer pool can reload state from disk after a snapshot restore.
+     */
+    public void clearAllPages() {
+        pageMap.clear();
+        freeList.clear();
+        for (int i = 0; i < poolSize; i++) {
+            freeList.add(i);
+            Page page = pages.get(i);
+            Arrays.fill(page.data.array(), (byte) 0);
+            page.position = new PagePosition("null", 0);
+            page.pin_count = 0;
+            page.dirty = false;
+        }
+        replacer.reset();
     }
 
     /**

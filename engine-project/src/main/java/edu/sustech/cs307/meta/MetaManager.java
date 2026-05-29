@@ -1,12 +1,16 @@
 package edu.sustech.cs307.meta;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.core.type.TypeReference;
-
-import java.io.*;
+import java.io.File;
+import java.io.FileReader;
+import java.io.FileWriter;
+import java.io.Reader;
+import java.io.Writer;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Set;
+
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.exception.ExceptionTypes;
@@ -49,13 +53,15 @@ public class MetaManager {
             throw new DBException(ExceptionTypes.TableDoesNotExist(tableName));
         }
         this.tables.get(tableName).addColumn(column);
+        saveToJson();
     }
 
     public void dropColumnInTable(String tableName, String columnName) throws DBException {
         if (!tables.containsKey(tableName)) {
             throw new DBException(ExceptionTypes.TableDoesNotExist(tableName));
         }
-        this.tables.get(tableName).dropColumn((columnName));
+        this.tables.get(tableName).dropColumn(columnName);
+        saveToJson();
     }
 
     public TableMeta getTable(String tableName) throws DBException {
@@ -68,6 +74,32 @@ public class MetaManager {
 
     public Set<String> getTableNames() {
         return this.tables.keySet();
+    }
+
+    public void createIndex(String indexName, String tableName, String columnName) throws DBException {
+        TableMeta table = getTable(tableName);
+        if (!table.hasColumn(columnName)) {
+            throw new DBException(ExceptionTypes.ColumnDoesNotExist(columnName));
+        }
+        for (TableMeta existingTable : tables.values()) {
+            if (existingTable.getIndexes().containsKey(indexName)) {
+                throw new DBException(ExceptionTypes.IndexAlreadyExist(indexName));
+            }
+        }
+        IndexMeta indexMeta = new IndexMeta(indexName, columnName, TableMeta.IndexType.BTREE);
+        table.addIndex(indexMeta);
+        saveToJson();
+    }
+
+    public void dropIndex(String indexName) throws DBException {
+        for (TableMeta table : tables.values()) {
+            if (table.getIndexes().containsKey(indexName)) {
+                table.removeIndex(indexName);
+                saveToJson();
+                return;
+            }
+        }
+        throw new DBException(ExceptionTypes.IndexDoesNotExist(indexName));
     }
 
     public void saveToJson() throws DBException {
@@ -99,5 +131,10 @@ public class MetaManager {
         } catch (Exception e) {
             throw new DBException(ExceptionTypes.UnableLoadMetadata(e.getMessage()));
         }
+    }
+
+    public void reloadFromJson() throws DBException {
+        tables.clear();
+        loadFromJson();
     }
 }

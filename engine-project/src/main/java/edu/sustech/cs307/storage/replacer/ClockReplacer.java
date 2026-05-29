@@ -93,4 +93,15 @@ public class ClockReplacer implements PageReplacer {
     public int size() {
         return currentSize;
     }
+
+    @Override
+    public void reset() {
+        for (int i = 0; i < capacity; i++) {
+            ids[i] = 0;
+            status[i] = 0;
+            refBits[i] = false;
+        }
+        clockHand = 0;
+        currentSize = 0;
+    }
 }

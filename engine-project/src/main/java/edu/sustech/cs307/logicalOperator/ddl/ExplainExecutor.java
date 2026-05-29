@@ -1,9 +1,17 @@
 package edu.sustech.cs307.logicalOperator.ddl;
 
-import edu.sustech.cs307.system.DBManager;
 import edu.sustech.cs307.exception.DBException;
-
+import edu.sustech.cs307.exception.ExceptionTypes;
+import edu.sustech.cs307.logicalOperator.LogicalOperator;
+import edu.sustech.cs307.logicalOperator.PlanPrinter;
+import edu.sustech.cs307.optimizer.LogicalPlanner;
+import edu.sustech.cs307.system.DBManager;
 import net.sf.jsqlparser.statement.ExplainStatement;
+import net.sf.jsqlparser.statement.Statement;
+import net.sf.jsqlparser.statement.select.Select;
+import org.pmw.tinylog.Logger;
+
+import java.util.List;
 
 public class ExplainExecutor implements DMLExecutor {
 
@@ -17,6 +25,14 @@ public class ExplainExecutor implements DMLExecutor {
 
     @Override
     public void execute() throws DBException {
-       //todo: finish this function here, and add log info
+        Statement inner = explainStatement.getStatement();
+        if (!(inner instanceof Select selectStmt)) {
+            throw new DBException(ExceptionTypes.UnsupportedCommand("EXPLAIN only supports SELECT statements"));
+        }
+        LogicalOperator plan = LogicalPlanner.handleSelect(dbManager, selectStmt);
+        List<String> lines = PlanPrinter.formatPlan(plan);
+        for (String line : lines) {
+            Logger.info(line);
+        }
     }
 }

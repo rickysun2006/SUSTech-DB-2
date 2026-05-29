@@ -61,12 +61,30 @@ public class DiskManager {
 
     public static void dump_disk_manager_meta(DiskManager disk_manager) throws DBException {
         Map<String, Integer> filePages = disk_manager.filePages;
-        Path path = Path.of(String.format("%s/%s", DBEntry.DB_NAME, DISK_MANAGER_META));
+        Path path = Path.of(disk_manager.currentDir, DISK_MANAGER_META);
         // write the meta file
         File META_FILE = new File(path.toString());
         try (Writer writer = new FileWriter(META_FILE)) {
             ObjectMapper objectMapper = new ObjectMapper();
             objectMapper.writeValue(writer, filePages);
+        } catch (Exception e) {
+            throw new DBException(ExceptionTypes.UnableLoadMetadata(e.getMessage()));
+        }
+    }
+
+    public void reloadFilePagesFromDisk() throws DBException {
+        Path path = Path.of(currentDir, DISK_MANAGER_META);
+        File metaFile = new File(path.toString());
+        if (!metaFile.exists()) {
+            filePages = new HashMap<>();
+            return;
+        }
+        try (Reader reader = new FileReader(metaFile)) {
+            TypeReference<Map<String, Integer>> typeRef = new TypeReference<>() {
+            };
+            ObjectMapper objectMapper = new ObjectMapper();
+            Map<String, Integer> loadedTables = objectMapper.readValue(reader, typeRef);
+            filePages = loadedTables == null ? new HashMap<>() : new HashMap<>(loadedTables);
         } catch (Exception e) {
             throw new DBException(ExceptionTypes.UnableLoadMetadata(e.getMessage()));
         }
