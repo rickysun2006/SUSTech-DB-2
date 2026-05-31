@@ -107,7 +107,8 @@
                 <artifactId>exec-maven-plugin</artifactId>
                 <version>3.5.0</version>
                 <configuration>
-                    <mainClass>edu.sustech.cs307.DemoRunner</mainClass>
+                    <!-- Interactive CLI by default; demo script overrides with DemoRunner -->
+                    <mainClass>edu.sustech.cs307.DBEntry</mainClass>
                 </configuration>
             </plugin>
         </plugins>
