@@ -8,6 +8,7 @@ import java.util.regex.Pattern;
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.exception.ExceptionTypes;
 import edu.sustech.cs307.logicalOperator.LogicalAggregateOperator;
+import edu.sustech.cs307.logicalOperator.LogicalDeleteOperator;
 import edu.sustech.cs307.logicalOperator.LogicalFilterOperator;
 import edu.sustech.cs307.logicalOperator.LogicalInsertOperator;
 import edu.sustech.cs307.logicalOperator.LogicalJoinOperator;
@@ -37,6 +38,7 @@ import net.sf.jsqlparser.statement.create.index.CreateIndex;
 import net.sf.jsqlparser.statement.alter.Alter;
 import net.sf.jsqlparser.statement.create.table.CreateTable;
 import net.sf.jsqlparser.statement.drop.Drop;
+import net.sf.jsqlparser.statement.delete.Delete;
 import net.sf.jsqlparser.statement.insert.Insert;
 import net.sf.jsqlparser.statement.select.Join;
 import net.sf.jsqlparser.statement.select.PlainSelect;
@@ -48,28 +50,28 @@ import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.Function;
 
 /**
- * 逻辑计划器：把用户 SQL 编译成<b>逻辑算子树</b>（LogicalOperator）。
- * <p>
- * 【答辩核心 — Planner 与 Operator 的分工】
- * <ul>
- *   <li><b>LogicalPlanner（本类）</b>：只描述"要做什么"——扫哪张表、是否过滤、如何连接、投影哪些列。
- *       不涉及 SeqScan 还是 IndexScan、NestedLoop 还是 HashJoin 等物理细节。</li>
- *   <li><b>PhysicalPlanner</b>：递归遍历逻辑树，为每个节点选择具体物理算法并实例化 Volcano 算子。</li>
- *   <li><b>PhysicalOperator</b>：真正执行，通过 Begin/hasNext/Next/Current/Close 向上层"吐"元组。</li>
- * </ul>
- * <p>
- * 【答辩核心 — SELECT 的逻辑树构建顺序（自叶向根包裹）】
- * <pre>
+ * 逻辑计划器：把用户 SQL 编译成逻辑计划树（LogicalOperator）。
+ * 
+ * 说明：Planner 与 Operator 的分工
+ * 
+ *   LogicalPlanner（本类）：只描述"要做什么"——扫哪张表、是否过滤、如何连接、投影哪些列。
+ *       不涉及 SeqScan 还是 IndexScan、NestedLoop 还是 HashJoin 等物理细节。
+ *   PhysicalPlanner：递归遍历逻辑树，为每个节点选择具体物理算法并实例化 迭代器 算子。
+ *   PhysicalOperator：真正执行，通过 Begin/hasNext/Next/Current/Close 向上层"吐"元组。
+ * 
+ * 
+ * 说明：SELECT 的逻辑树构建顺序（从扫描表开始，一层层往外包）
+ * 
  *   TableScan（FROM 表，叶节点）
  *     → Join*（每多一个 JOIN 包一层，左深树）
  *     → Filter（仅当 WHERE 非空；之后可能经 IndexScanOptimizer 优化为 IndexScan）
  *     → Project 或 Aggregate（有 GROUP BY / 聚合函数则 Aggregate，否则 Project）
  *     → Sort（仅当 ORDER BY 非空，通常成为根）
- * </pre>
- * <p>
- * 【答辩注意 — DDL 与 DML 的不同路径】
+ * 
+ * 
+ * 注意：DDL 与 DML 的不同路径
  * CREATE/DROP/ALTER/EXPLAIN 等语句在本类中直接调用 ddl 包下的 Executor 执行，
- * 返回 {@code null}，因此<b>不会</b>进入 PhysicalPlanner。
+ * 返回 null，因此不会进入 PhysicalPlanner。
  */
 public class LogicalPlanner {
 
@@ -92,7 +94,7 @@ public class LogicalPlanner {
      *
      * @param dbManager 数据库门面，供 Executor 和 TableScan 查元数据
      * @param sql       用户输入的原始 SQL 字符串
-     * @return 逻辑算子树根；若语句已在内部执行完毕（DDL/COMMIT/事务命令）则返回 null
+     * @return 逻辑计划树根；若语句已在内部执行完毕（DDL/COMMIT/事务命令）则返回 null
      */
     public static LogicalOperator resolveAndPlan(DBManager dbManager, String sql) throws DBException {
         if (sql == null || sql.isBlank()) {
@@ -129,11 +131,12 @@ public class LogicalPlanner {
             operator = handleInsert(dbManager, insertStmt);
         } else if (stmt instanceof Update updateStmt) {
             operator = handleUpdate(dbManager, updateStmt);
+        } else if (stmt instanceof Delete deleteStmt) {
+            operator = handleDelete(dbManager, deleteStmt);
         } else if (stmt instanceof Commit) {
             dbManager.commitTransaction();
             return null;
         }
-        // todo: add condition of handleDelete — DELETE 尚未接入逻辑计划（答辩可诚实说明）
 
         // ---------- DDL / 元数据命令：直接执行，不生成逻辑树 ----------
         else if (stmt instanceof CreateTable createTableStmt) {
@@ -179,11 +182,11 @@ public class LogicalPlanner {
     }
 
     /**
-     * 为 SELECT 语句构建逻辑算子树。
-     * <p>
-     * 【答辩可讲 — 为什么 Filter 在 Join 之后】
+     * 为 SELECT 语句构建逻辑计划树。
+     * 
+     * 可以这样说：为什么 Filter 在 Join 之后
      * WHERE 条件作用在 FROM+JOIN 得到的宽表上；Join 先产生多表列，Filter 再按谓词删行。
-     * 若 WHERE 是 {@code col = 常量} 且 col 有索引，{@link IndexScanOptimizer} 会把
+     * 若 WHERE 是 col = 常量 且 col 有索引，IndexScanOptimizer 会把
      * Filter→TableScan 替换为 LogicalIndexScanOperator（逻辑层索引扫描）。
      */
     public static LogicalOperator handleSelect(DBManager dbManager, Select selectStmt) throws DBException {
@@ -249,6 +252,15 @@ public class LogicalPlanner {
     private static LogicalOperator handleInsert(DBManager dbManager, Insert insertStmt) {
         return new LogicalInsertOperator(insertStmt.getTable().getName(), insertStmt.getColumns(),
                 insertStmt.getValues());
+    }
+
+    /**
+     * DELETE 逻辑计划：TableScan 全表 + LogicalDeleteOperator。
+     * WHERE 在物理 DeleteOperator 中过滤。
+     */
+    private static LogicalOperator handleDelete(DBManager dbManager, Delete deleteStmt) throws DBException {
+        LogicalOperator root = new LogicalTableScanOperator(deleteStmt.getTable().getName(), dbManager);
+        return new LogicalDeleteOperator(root, deleteStmt.getTable().getName(), deleteStmt.getWhere());
     }
 
     /**

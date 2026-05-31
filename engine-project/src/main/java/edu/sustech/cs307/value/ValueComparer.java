@@ -5,15 +5,15 @@ import edu.sustech.cs307.exception.ExceptionTypes;
 
 /**
  * 值比较器（ValueComparer）：引擎中所有 Value 间大小比较的统一入口。
- * <p>
- * 被 WHERE 谓词求值（{@link edu.sustech.cs307.tuple.Tuple}、
- * {@link edu.sustech.cs307.optimizer.ExpressionEvaluator}）、
- * ORDER BY 排序、B+ 树键比较（{@link edu.sustech.cs307.index.ValueComparable}）
+ * 
+ * 被 WHERE 谓词求值（Tuple、
+ * ExpressionEvaluator）、
+ * ORDER BY 排序、B+ 树键比较（ValueComparable）
  * 等模块共同依赖。
- * </p>
+ * 
  *
  * <h3>比较语义（答辩要点）</h3>
- * <pre>
+ * 
  * compare(v1, v2):
  *   v1 == null  → 返回 -1（NULL 视为最小）
  *   v2 == null  → 返回  1
@@ -22,17 +22,16 @@ import edu.sustech.cs307.exception.ExceptionTypes;
  *     INTEGER → Long.compare
  *     FLOAT   → Double.compare
  *     CHAR    → trim 后 String.compareTo（忽略尾部空格）
- * </pre>
+ * 
  *
  * <h3>返回值约定</h3>
- * <ul>
- *   <li>返回 {@code 1} 表示 v1 &gt; v2</li>
- *   <li>返回 {@code 0} 表示 v1 = v2</li>
- *   <li>返回 {@code -1} 表示 v1 &lt; v2</li>
- * </ul>
- *
- * @see Value      被比较的值
- * @see ValueType  类型一致性检查
+ * 
+ *   返回 1 表示 v1 &gt; v2
+ *   返回 0 表示 v1 = v2
+ *   返回 -1 表示 v1 &lt; v2
+ * 
+ * * 相关：Value（被比较的值）
+ * 相关：ValueType（类型一致性检查）
  */
 public class ValueComparer {
     /**

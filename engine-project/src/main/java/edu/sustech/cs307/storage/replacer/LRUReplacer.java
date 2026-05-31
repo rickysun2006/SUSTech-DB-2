@@ -7,19 +7,19 @@ import java.util.Set;
 /**
  * LRU（Least Recently Used，最近最少使用）页替换器——Task 1 默认策略。
  *
- * <p><b>数据结构：</b></p>
- * <ul>
- *   <li>{@link #pinnedFrames}：当前被 pin 的 frame_id 集合（不可淘汰）。</li>
- *   <li>{@link #unpinnedFrames}：已 unpin、可被替换的 frame_id 集合。</li>
- *   <li>{@link #LRUList}：unpinned 帧的双向链表，<b>表头 = 最久未使用</b>，Victim 从表头取。</li>
- * </ul>
+ * 数据结构：
+ * 
+ *   #pinnedFrames：当前被 pin 的 frame_id 集合（不可淘汰）。
+ *   #unpinnedFrames：已 unpin、可被替换的 frame_id 集合。
+ *   #LRUList：unpinned 帧的双向链表，表头 = 最久未使用，Victim 从表头取。
+ * 
  *
- * <p><b>与 BufferPool 的配合流程：</b></p>
- * <ol>
- *   <li>FetchPage 命中缓存：pin_count++；若从 0→1，调用 Pin → 移出 LRU 链表。</li>
- *   <li>FetchPage 未命中：find_victim_page → Victim 取 LRU 表头 → 若 dirty 先 Flush → 读新页 → Pin。</li>
- *   <li>unpin_page：pin_count--；若降为 0，调用 Unpin → 加入 LRU 链表尾部（最近使用）。</li>
- * </ol>
+ * 与 BufferPool 的配合流程：
+ * 
+ *   FetchPage 命中缓存：pin_count++；若从 0→1，调用 Pin → 移出 LRU 链表。
+ *   FetchPage 未命中：find_victim_page → Victim 取 LRU 表头 → 若 dirty 先 Flush → 读新页 → Pin。
+ *   unpin_page：pin_count--；若降为 0，调用 Unpin → 加入 LRU 链表尾部（最近使用）。
+ * 
  */
 public class LRUReplacer implements PageReplacer {
 

@@ -9,19 +9,18 @@ import java.util.List;
 
 /**
  * 聚合元组（AggregateTuple）：表示 GROUP BY / 无 GROUP BY 聚合查询的结果行。
- * <p>
+ * 
  * 聚合算子（AggregateOperator）在完成 COUNT/SUM/AVG/MIN/MAX 等计算后，
  * 将聚合列的 Schema 与对应的聚合结果值封装为本类实例输出。
- * 与 {@link TableTuple} 不同，聚合元组的数据完全在内存中，不绑定物理 RID。
- * </p>
+ * 与 TableTuple 不同，聚合元组的数据完全在内存中，不绑定物理 RID。
+ * 
  *
  * <h3>列查找</h3>
- * <p>
- * 通过 (表名, 列名) 在 {@code schema} 列表中线性匹配，命中后返回 {@code values} 中同下标的值。
+ * 
+ * 通过 (表名, 列名) 在 schema 列表中线性匹配，命中后返回 values 中同下标的值。
  * GROUP BY 列与聚合列均作为 Schema 条目存储。
- * </p>
- *
- * @see ProjectTuple 普通投影元组（非聚合）
+ * 
+ * * 相关：ProjectTuple（普通投影元组（非聚合））
  */
 public class AggregateTuple extends Tuple {
     /** 输出列模式：GROUP BY 列 + 聚合函数列。 */

@@ -6,37 +6,36 @@ import edu.sustech.cs307.value.Value;
 
 /**
  * 相关子查询元组（Correlated Tuple）：将外层查询的当前行与内层子查询的当前行合并为一个逻辑元组。
- * <p>
+ * 
  * 在 SQL 的相关子查询（Correlated Subquery）中，内层 SELECT 的 WHERE 条件引用了外层表的列，
- * 例如 {@code SELECT * FROM emp e WHERE salary > (SELECT AVG(salary) FROM emp WHERE dept = e.dept)}。
- * 对内层查询的每一行，引擎需要同时访问外层行 {@code e} 和内层行的列值。
- * {@code CorrelatedTuple} 通过“内层优先、外层兜底”的列查找策略实现这一点。
- * </p>
+ * 例如 SELECT * FROM emp e WHERE salary > (SELECT AVG(salary) FROM emp WHERE dept = e.dept)。
+ * 对内层查询的每一行，引擎需要同时访问外层行 e 和内层行的列值。
+ * CorrelatedTuple 通过“内层优先、外层兜底”的列查找策略实现这一点。
+ * 
  *
  * <h3>列查找策略（答辩要点）</h3>
- * <pre>
+ * 
  * getValue(tabCol):
  *   1. 先向内层元组 innerTuple 查询 → 若命中则返回（内层列优先）
  *   2. 若内层返回 null → 向外层元组 outerTuple 查询（引用外层相关列）
- * </pre>
- * <p>
- * 该策略与 {@link JoinTuple} 的“左优先”类似，但语义不同：
- * {@code CorrelatedTuple} 专门服务于嵌套查询的列可见性规则，
- * 而 {@code JoinTuple} 服务于二元 JOIN 结果的列合并。
- * </p>
+ * 
+ * 
+ * 该策略与 JoinTuple 的“左优先”类似，但语义不同：
+ * CorrelatedTuple 专门服务于嵌套查询的列可见性规则，
+ * 而 JoinTuple 服务于二元 JOIN 结果的列合并。
+ * 
  *
  * <h3>与 ExpressionEvaluator / IN / EXISTS 的关系</h3>
- * <p>
- * {@link edu.sustech.cs307.optimizer.ExpressionEvaluator} 在处理 IN、EXISTS 等子查询表达式时，
- * 会将外层当前行 {@code outerTuple} 与内层扫描得到的行 {@code innerTuple}
- * 包装为 {@code CorrelatedTuple}，再对该合并元组求值 WHERE 条件。
- * 这样内层 WHERE 中的 {@code e.dept} 等外层列引用可以通过 {@code outerTuple} 解析，
- * 而内层 SELECT 列表中的列则通过 {@code innerTuple} 解析。
- * </p>
- *
- * @see edu.sustech.cs307.optimizer.ExpressionEvaluator#evaluateExists  EXISTS 子查询求值
- * @see edu.sustech.cs307.optimizer.ExpressionEvaluator#evaluateIn       IN 子查询求值
- * @see JoinTuple  二元 JOIN 结果的列合并（非相关子查询场景）
+ * 
+ * ExpressionEvaluator 在处理 IN、EXISTS 等子查询表达式时，
+ * 会将外层当前行 outerTuple 与内层扫描得到的行 innerTuple
+ * 包装为 CorrelatedTuple，再对该合并元组求值 WHERE 条件。
+ * 这样内层 WHERE 中的 e.dept 等外层列引用可以通过 outerTuple 解析，
+ * 而内层 SELECT 列表中的列则通过 innerTuple 解析。
+ * 
+ * * 相关：ExpressionEvaluator#evaluateExists（EXISTS 子查询求值）
+ * 相关：ExpressionEvaluator#evaluateIn（IN 子查询求值）
+ * 相关：JoinTuple（二元 JOIN 结果的列合并（非相关子查询场景））
  */
 public class CorrelatedTuple extends Tuple {
     /** 外层查询的当前行元组（相关列的数据来源）。 */

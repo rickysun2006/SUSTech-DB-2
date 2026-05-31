@@ -11,32 +11,30 @@ import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.exception.ExceptionTypes;
 
 /**
- * 事务管理器（Task 4）——基于<b>文件系统快照</b>实现简化事务语义。
+ * 事务管理器（Task 4）——基于文件系统快照实现简化事务语义。
  *
- * <p><b>设计思路（答辩要点）：</b>本引擎未实现 WAL/undo log，而是采用
+ * 设计思路（答辩要点）：本引擎未实现 WAL/undo log，而是采用
  * "整库目录拷贝" 的方式：BEGIN 时对 DB 根目录做快照；COMMIT 丢弃快照并持久化；
- * ROLLBACK 用快照覆盖当前 DB 目录，实现原子回滚。</p>
+ * ROLLBACK 用快照覆盖当前 DB 目录，实现原子回滚。
  *
- * <p><b>核心 API 语义：</b></p>
- * <ul>
- *   <li><b>BEGIN ({@link #begin})</b>：创建 transactionSnapshot，清空 savepoints，标记 inTransaction。
- *       若已在事务中则抛 TransactionAlreadyActive。</li>
- *   <li><b>COMMIT ({@link #commit})</b>：调用 dbManager.persistRuntimeState() 刷缓冲池+元数据，
- *       然后 cleanupTransaction 删除所有快照目录。</li>
- *   <li><b>ROLLBACK ({@link #rollback})</b>：restoreFromSnapshot(transactionSnapshot) 恢复 BEGIN 时状态，
- *       再 cleanupTransaction。</li>
- *   <li><b>SAVEPOINT ({@link #savepoint})</b>：在事务内再拍一次快照，压入 savepoints 栈。</li>
- *   <li><b>ROLLBACK TO SAVEPOINT ({@link #rollbackToSavepoint})</b>：弹出栈顶直到找到目标名，
- *       删除中间快照，恢复到目标快照；目标 savepoint 保留在栈顶。</li>
- *   <li><b>RELEASE SAVEPOINT ({@link #releaseSavepoint})</b>：找到目标 savepoint 并删除其快照目录，
- *       不影响当前 DB 状态。</li>
- * </ul>
+ * 核心 API 语义：
+ * 
+ *   BEGIN (#begin)：创建 transactionSnapshot，清空 savepoints，标记 inTransaction。
+ *       若已在事务中则抛 TransactionAlreadyActive。
+ *   COMMIT (#commit)：调用 dbManager.persistRuntimeState() 刷缓冲池+元数据，
+ *       然后 cleanupTransaction 删除所有快照目录。
+ *   ROLLBACK (#rollback)：restoreFromSnapshot(transactionSnapshot) 恢复 BEGIN 时状态，
+ *       再 cleanupTransaction。
+ *   SAVEPOINT (#savepoint)：在事务内再拍一次快照，压入 savepoints 栈。
+ *   ROLLBACK TO SAVEPOINT (#rollbackToSavepoint)：弹出栈顶直到找到目标名，
+ *       删除中间快照，恢复到目标快照；目标 savepoint 保留在栈顶。
+ *   RELEASE SAVEPOINT (#releaseSavepoint)：找到目标 savepoint 并删除其快照目录，
+ *       不影响当前 DB 状态。
+ * 
  *
- * <p><b>快照内容：</b>DB 根目录下所有文件（data 页、meta JSON、index 等），
- * 存于系统临时目录 {@code cs307-txn-*}。</p>
- *
- * @see DBManager#restoreFromSnapshot
- * @see DBManager#persistRuntimeState
+ * 快照内容：DB 根目录下所有文件（data 页、meta JSON、index 等），
+ * 存于系统临时目录 cs307-txn-*。
+ * * 相关：DBManager#restoreFromSnapshot（* @see DBManager#persistRuntimeState）
  */
 public class TransactionManager {
 
@@ -190,7 +188,7 @@ public class TransactionManager {
     /**
      * 创建 DB 根目录的完整快照。
      *
-     * <p>先 persistRuntimeState 保证缓冲池脏页落盘，再 copy 整个 DB 目录到临时文件夹。</p>
+     * 先 persistRuntimeState 保证缓冲池脏页落盘，再 copy 整个 DB 目录到临时文件夹。
      */
     private Path createSnapshot() throws DBException {
         dbManager.persistRuntimeState();

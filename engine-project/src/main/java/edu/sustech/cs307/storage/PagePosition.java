@@ -1,16 +1,16 @@
 package edu.sustech.cs307.storage;
 
 /**
- * 页在磁盘上的逻辑地址，作为缓冲池 {@link BufferPool} 中 page table 的键（Key）。
+ * 页在磁盘上的逻辑地址，作为缓冲池 BufferPool 中 page table 的键（Key）。
  *
- * <p><b>文件布局对应关系：</b></p>
- * <ul>
- *   <li>{@link #filename}：相对数据库根目录的文件路径，例如 {@code "student/data"} 表示表 student 的数据文件。</li>
- *   <li>{@link #offset}：该页在文件内的字节偏移，必须为 {@link Page#DEFAULT_PAGE_SIZE} 的整数倍；
- *       第 n 页的 offset = n × 4096。</li>
- * </ul>
+ * 文件布局对应关系：
+ * 
+ *   #filename：相对数据库根目录的文件路径，例如 "student/data" 表示表 student 的数据文件。
+ *   #offset：该页在文件内的字节偏移，必须为 Page#DEFAULT_PAGE_SIZE 的整数倍；
+ *       第 n 页的 offset = n × 4096。
+ * 
  *
- * <p>实现 {@link #equals} 与 {@link #hashCode}，以便在 HashMap 中 O(1) 查找帧映射。</p>
+ * 实现 #equals 与 #hashCode，以便在 HashMap 中 O(1) 查找帧映射。
  */
 public class PagePosition {
     /** 数据文件相对路径（含表目录），如 "tablename/data"。 */

@@ -19,23 +19,23 @@ import net.sf.jsqlparser.expression.operators.relational.EqualsTo;
 import net.sf.jsqlparser.schema.Column;
 
 /**
- * 索引扫描优化器（Task 3）：在<b>逻辑计划层</b>做规则优化。
- * <p>
- * 【答辩核心 — 优化发生在哪一层】
+ * 索引扫描优化器（Task 3）：在逻辑计划层做规则优化。
+ * 
+ * 说明：优化发生在哪一层
  * 本类在 LogicalPlanner 构建完 Filter 之后调用，仍产出 LogicalOperator，
- * 只是把 {@code Filter → TableScan} 替换为 {@code LogicalIndexScanOperator}。
- * PhysicalPlanner 随后把 IndexScan 映射为 {@code BPlusTreeIndexScanOperator}。
- * <p>
- * 【答辩核心 — 当前支持的优化模式】
- * 仅当 WHERE 是（或可剥括号后变成）<b>单列等值条件</b> {@code col = 常量}，
+ * 只是把 Filter → TableScan 替换为 LogicalIndexScanOperator。
+ * PhysicalPlanner 随后把 IndexScan 映射为 BPlusTreeIndexScanOperator。
+ * 
+ * 说明：当前支持的优化模式
+ * 仅当 WHERE 是（或可剥括号后变成）单列等值条件 col = 常量，
  * 且该列在表上存在 B+ 树索引时，才做替换。
  * 范围查询、复合条件、无索引列仍走 SeqScan + Filter。
- * <p>
- * 【答辩可对比 — 优化前后逻辑树】
- * <pre>
+ * 
+ * 对比一下：优化前后逻辑树
+ * 
  * 优化前: Filter(WHERE) → TableScan(t)
  * 优化后: LogicalIndexScanOperator(t, index, col, value)   // Filter 被"吸收"进 IndexScan
- * </pre>
+ * 
  */
 public final class IndexScanOptimizer {
 
@@ -92,8 +92,8 @@ public final class IndexScanOptimizer {
     }
 
     /**
-     * 解析 {@code col = 常量} 形式的等值谓词。
-     * 支持 {@code col = 5} 与 {@code 5 = col} 两种写法；常量仅支持整型/浮点/字符串。
+     * 解析 col = 常量 形式的等值谓词。
+     * 支持 col = 5 与 5 = col 两种写法；常量仅支持整型/浮点/字符串。
      */
     private static EqualityMatch parseEquality(Expression expression, String tableName) {
         Expression expr = unwrapParenthesis(expression);

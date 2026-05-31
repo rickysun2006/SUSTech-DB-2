@@ -6,30 +6,29 @@ import edu.sustech.cs307.value.*;
 
 /**
  * 列级元数据（ColumnMeta）：描述表中一列的名称、数据类型及在定长记录中的物理布局。
- * <p>
+ * 
  * 是连接 Catalog（逻辑 Schema）与存储层（物理 Record 字节块）的关键桥梁。
- * {@link edu.sustech.cs307.tuple.TableTuple} 通过本类的 {@code offset} 和 {@code len}
- * 从 {@link edu.sustech.cs307.record.Record} 中精确切片并解码为 {@link Value}。
- * </p>
+ * TableTuple 通过本类的 offset 和 len
+ * 从 Record 中精确切片并解码为 Value。
+ * 
  *
  * <h3>物理布局字段（答辩要点）</h3>
  * <table>
  *   <tr><th>字段</th><th>含义</th><th>示例</th></tr>
- *   <tr><td>{@code offset}</td><td>该列在记录字节块中的起始字节偏移</td><td>第 2 列 INTEGER：offset=8</td></tr>
- *   <tr><td>{@code len}</td><td>该列占用的字节长度</td><td>INTEGER/FLOAT=8, CHAR=64</td></tr>
- *   <tr><td>{@code type}</td><td>逻辑数据类型</td><td>{@link ValueType#INTEGER} 等</td></tr>
- *   <tr><td>{@code name}</td><td>列名</td><td>"id", "name", "salary"</td></tr>
- *   <tr><td>{@code tableName}</td><td>所属表名</td><td>用于 TabCol 标识</td></tr>
+ *   <tr><td>offset</td><td>该列在记录字节块中的起始字节偏移</td><td>第 2 列 INTEGER：offset=8</td></tr>
+ *   <tr><td>len</td><td>该列占用的字节长度</td><td>INTEGER/FLOAT=8, CHAR=64</td></tr>
+ *   <tr><td>type</td><td>逻辑数据类型</td><td>ValueType#INTEGER 等</td></tr>
+ *   <tr><td>name</td><td>列名</td><td>"id", "name", "salary"</td></tr>
+ *   <tr><td>tableName</td><td>所属表名</td><td>用于 TabCol 标识</td></tr>
  * </table>
  *
- * <p>
- * 本类通过 Jackson {@code @JsonProperty} 注解参与 {@code meta_data.json} 的序列化/反序列化，
+ * 
+ * 本类通过 Jackson @JsonProperty 注解参与 meta_data.json 的序列化/反序列化，
  * 保证引擎重启后列布局信息不丢失。
- * </p>
- *
- * @see TableMeta  所属表的元数据容器
- * @see ValueType  列的逻辑类型枚举
- * @see edu.sustech.cs307.tuple.TableTuple  字节 → Value 解码
+ * 
+ * * 相关：TableMeta（所属表的元数据容器）
+ * 相关：ValueType（列的逻辑类型枚举）
+ * 相关：TableTuple（字节 → Value 解码）
  */
 public class ColumnMeta {
 

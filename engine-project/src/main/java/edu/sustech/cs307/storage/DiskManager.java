@@ -18,8 +18,8 @@ import org.pmw.tinylog.Logger;
 /**
  * 磁盘管理器——负责数据库文件在磁盘上的物理读写与空间分配。
  *
- * <p><b>文件布局（答辩要点）：</b></p>
- * <pre>
+ * 文件布局（答辩要点）：
+ * 
  *   {DB_ROOT}/                          ← currentDir，数据库根目录
  *     disk_manager_meta.json            ← 各文件的逻辑页数（page count）
  *     {table_name}/
@@ -28,16 +28,14 @@ import org.pmw.tinylog.Logger;
  *         [Page 1: offset=4096]
  *         [Page 2: offset=8192]
  *         ...
- * </pre>
+ * 
  *
- * <p><b>页寻址：</b>逻辑 page_id n 对应文件内字节偏移 {@code n × Page.DEFAULT_PAGE_SIZE}。
- * {@link #filePages} 维护每个文件的当前页数，AllocatePage 时返回新 page_id 并递增计数。</p>
+ * 页寻址：逻辑 page_id n 对应文件内字节偏移 n × Page.DEFAULT_PAGE_SIZE。
+ * #filePages 维护每个文件的当前页数，AllocatePage 时返回新 page_id 并递增计数。
  *
- * <p><b>与 BufferPool 的分工：</b>DiskManager 只做裸 I/O；BufferPool 负责缓存、pin/unpin 与淘汰。
- * ReadPage 将磁盘 4KB 读入 Page.data；FlushPage 将 Page.data 写回指定 offset。</p>
- *
- * @see BufferPool
- * @see PagePosition
+ * 与 BufferPool 的分工：DiskManager 只做裸 I/O；BufferPool 负责缓存、pin/unpin 与淘汰。
+ * ReadPage 将磁盘 4KB 读入 Page.data；FlushPage 将 Page.data 写回指定 offset。
+ * * 相关：BufferPool（* @see PagePosition）
  */
 public class DiskManager {
     /** 数据库根目录绝对/相对路径。 */
@@ -125,13 +123,13 @@ public class DiskManager {
     /**
      * 从磁盘读取一个 4KB 页到内存 Page 对象。
      *
-     * <p><b>I/O 流程：</b></p>
-     * <ol>
-     *   <li>拼接路径：currentDir + "/" + filename</li>
-     *   <li>skip(offset) 定位到页起始位置</li>
-     *   <li>read(page.data.array()) 一次性读满 DEFAULT_PAGE_SIZE 字节</li>
-     *   <li>同步更新 page.position 的 filename 与 offset</li>
-     * </ol>
+     * I/O 流程：
+     * 
+     *   拼接路径：currentDir + "/" + filename
+     *   skip(offset) 定位到页起始位置
+     *   read(page.data.array()) 一次性读满 DEFAULT_PAGE_SIZE 字节
+     *   同步更新 page.position 的 filename 与 offset
+     * 
      *
      * @param page     目标 Page，数据写入 page.data
      * @param filename 相对路径，如 "tablename/data"
@@ -160,7 +158,7 @@ public class DiskManager {
     /**
      * 将内存页写回磁盘（Flush / 脏页淘汰 / 新页初始化时使用）。
      *
-     * <p>使用 RandomAccessFile + FileChannel 随机定位写入，force(true) 保证 fsync 落盘。</p>
+     * 使用 RandomAccessFile + FileChannel 随机定位写入，force(true) 保证 fsync 落盘。
      *
      * @param page 含 data 与 position（filename + offset）的页对象
      */
@@ -193,7 +191,7 @@ public class DiskManager {
     /**
      * 创建新的 data 文件并注册到 filePages（初始页数为 1，含文件头页 Page 0）。
      *
-     * <p>RecordManager.CreateFile 会在此之后写入 Page 0 的 RecordFileHeader。</p>
+     * RecordManager.CreateFile 会在此之后写入 Page 0 的 RecordFileHeader。
      */
     public void CreateFile(String filename) throws DBException {
         String real_path = currentDir + "/" + filename;
@@ -219,8 +217,8 @@ public class DiskManager {
     /**
      * 为指定文件分配一个新逻辑页，返回新页的 page_id（从 0 起计）。
      *
-     * <p>例如当前 filePages["t/data"]=3，则返回 3 并将计数更新为 4；
-     * 对应磁盘 offset = 3 × 4096 = 12288。BufferPool.NewPage 负责实际扩展文件并写盘。</p>
+     * 例如当前 filePages["t/data"]=3，则返回 3 并将计数更新为 4；
+     * 对应磁盘 offset = 3 × 4096 = 12288。BufferPool.NewPage 负责实际扩展文件并写盘。
      *
      * @return 新页的 page_id（逻辑页号）
      */

@@ -8,10 +8,10 @@ import edu.sustech.cs307.storage.PagePosition;
 import io.netty.buffer.ByteBuf;
 
 /**
- * 记录文件句柄——对单张表 {@code tablename/data} 文件的操作入口。
+ * 记录文件句柄——对单张表 tablename/data 文件的操作入口。
  *
- * <p><b>单页内存布局（答辩必考）：</b></p>
- * <pre>
+ * 单页内存布局（答辩必考）：
+ * 
  *   ┌──────────────────────────────────────────── 4096 B ────┐
  *   │ RecordPageHeader (8B): next_free_page | num_records   │
  *   ├────────────────────────────────────────────────────────┤
@@ -20,17 +20,14 @@ import io.netty.buffer.ByteBuf;
  *   │ Slot 0 │ Slot 1 │ ... │ Slot (N-1)                     │
  *   │ 每条 record_size 字节，定长存储                         │
  *   └────────────────────────────────────────────────────────┘
- * </pre>
+ * 
  *
- * <p><b>空闲页管理：</b>fileHeader.firstFreePage 指向链表头；每页 pageHdr.nextFreePageNo
- * 链接下一个有空闲 slot 的页。Insert 时优先在该链上找位；无空闲页则 CreateNewPageHandle。</p>
+ * 空闲页管理：fileHeader.firstFreePage 指向链表头；每页 pageHdr.nextFreePageNo
+ * 链接下一个有空闲 slot 的页。Insert 时优先在该链上找位；无空闲页则 CreateNewPageHandle。
  *
- * <p><b>与 BufferPool 约定：</b>FetchPageHandle 会 Pin 页；操作完成后必须 unpin_page(..., is_dirty)。</p>
- *
- * @see RecordFileHeader
- * @see RecordPageHandle
- * @see BitMap
- * @see RID
+ * 与 BufferPool 约定：FetchPageHandle 会 Pin 页；操作完成后必须 unpin_page(..., is_dirty)。
+ * * 相关：RecordFileHeader（* @see RecordPageHandle）
+ * 相关：BitMap（* @see RID）
  */
 public class RecordFileHandle {
     DiskManager diskManager;
@@ -67,7 +64,7 @@ public class RecordFileHandle {
     /**
      * 按 RID 读取一条记录。
      *
-     * <p>FetchPageHandle → getSlot → 包装为 Record → unpin（只读，is_dirty=false）。</p>
+     * FetchPageHandle → getSlot → 包装为 Record → unpin（只读，is_dirty=false）。
      */
     public Record GetRecord(RID rid) throws DBException {
         RecordPageHandle handle = FetchPageHandle(rid.pageNum);
@@ -79,14 +76,14 @@ public class RecordFileHandle {
     /**
      * 插入一条定长记录，返回新分配的 RID。
      *
-     * <p><b>流程：</b></p>
-     * <ol>
-     *   <li>create_page_handle：取 firstFreePage 或新建页</li>
-     *   <li>BitMap.firstBit(false, ...) 找第一个空闲 slot</li>
-     *   <li>写入 slot 数据，BitMap.set 标记占用，num_records++</li>
-     *   <li>若页满，更新 fileHeader.firstFreePage 为下一空闲页</li>
-     *   <li>unpin_page(..., true) 标记脏页</li>
-     * </ol>
+     * 流程：
+     * 
+     *   create_page_handle：取 firstFreePage 或新建页
+     *   BitMap.firstBit(false, ...) 找第一个空闲 slot
+     *   写入 slot 数据，BitMap.set 标记占用，num_records++
+     *   若页满，更新 fileHeader.firstFreePage 为下一空闲页
+     *   unpin_page(..., true) 标记脏页
+     * 
      */
     public RID InsertRecord(ByteBuf buf) throws DBException {
         RecordPageHandle pageHandle = create_page_handle();
@@ -120,6 +117,10 @@ public class RecordFileHandle {
         RecordPageHandle pageHandle = FetchPageHandle(rid.pageNum);
         BitMap.reset(pageHandle.bitmap, rid.slotNum);
         pageHandle.pageHdr.setNumberOfRecords(pageHandle.pageHdr.getNumberOfRecords() - 1);
+        if (pageHandle.pageHdr.getNumberOfRecords() < fileHeader.getNumberOfRecordsPrePage()
+                && fileHeader.getFirstFreePage() != pageHandle.page.getPageID()) {
+            deletePageHandle(pageHandle);
+        }
         bufferPool.unpin_page(pageHandle.page.position, true);
     }
 
@@ -135,7 +136,7 @@ public class RecordFileHandle {
     /**
      * 按 page_id 从 BufferPool 取页并构造 RecordPageHandle。
      *
-     * <p>pageId 对应磁盘 offset = pageId × 4096；FetchPage 会 Pin 页（调用方负责 unpin）。</p>
+     * pageId 对应磁盘 offset = pageId × 4096；FetchPage 会 Pin 页（调用方负责 unpin）。
      */
     public RecordPageHandle FetchPageHandle(int pageId) throws DBException {
         if (pageId > fileHeader.getNumberOfPages()) {
@@ -157,7 +158,7 @@ public class RecordFileHandle {
     /**
      * 分配磁盘新页并初始化页头、bitmap、文件头。
      *
-     * <p>BufferPool.NewPage → BitMap.init → 更新 numberOfPages 与 firstFreePage。</p>
+     * BufferPool.NewPage → BitMap.init → 更新 numberOfPages 与 firstFreePage。
      */
     public RecordPageHandle CreateNewPageHandle() throws DBException {
         Page newPage = bufferPool.NewPage(filename);
@@ -174,15 +175,37 @@ public class RecordFileHandle {
         return pageHandle;
     }
 
-    /**
-     * 为 Insert 选择目标页：无空闲链则新建；否则 Fetch firstFreePage。
-     */
     private RecordPageHandle create_page_handle() throws DBException {
-        if (fileHeader.getFirstFreePage() == RecordPageHeader.NO_NEXT_FREE_PAGE) {
-            return CreateNewPageHandle();
-        } else {
+        if (fileHeader.getFirstFreePage() != RecordPageHeader.NO_NEXT_FREE_PAGE) {
             return FetchPageHandle(fileHeader.getFirstFreePage());
         }
+        if (fileHeader.getNumberOfPages() == 1) {
+            Integer pagesOnDisk = diskManager.filePages.get(filename);
+            if (pagesOnDisk != null && pagesOnDisk == 1) {
+                fileHeader.setNumberOfPages(2);
+                return prepareEmptyPage(FetchPageHandle(0));
+            }
+            if (pagesOnDisk != null && pagesOnDisk > 1) {
+                RecordPageHandle pageHandle = FetchPageHandle(1);
+                if (hasFreeSlot(pageHandle)) {
+                    return prepareEmptyPage(pageHandle);
+                }
+            }
+        }
+        return CreateNewPageHandle();
+    }
+
+    private boolean hasFreeSlot(RecordPageHandle pageHandle) {
+        return pageHandle.pageHdr.getNumberOfRecords() < fileHeader.getNumberOfRecordsPrePage();
+    }
+
+    private RecordPageHandle prepareEmptyPage(RecordPageHandle handle) {
+        if (handle.pageHdr.getNumberOfRecords() == 0) {
+            BitMap.init(handle.bitmap);
+            handle.pageHdr.setNumberOfRecords(0);
+            handle.pageHdr.setNextFreePageNo(RecordPageHeader.NO_NEXT_FREE_PAGE);
+        }
+        return handle;
     }
 
     /**

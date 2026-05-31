@@ -16,37 +16,36 @@ import edu.sustech.cs307.meta.ColumnMeta;
 import io.netty.buffer.ByteBuf;
 
 /**
- * 表元组（TableTuple）：将磁盘上的定长/变长记录（{@link Record}）映射为逻辑上的“一行数据”。
- * <p>
+ * 表元组（TableTuple）：将磁盘上的定长/变长记录（Record）映射为逻辑上的“一行数据”。
+ * 
  * 在存储层，每条记录是一段连续的字节序列；在逻辑层，SQL 引擎需要按列名访问各字段的值。
- * {@code TableTuple} 正是连接这两层的桥梁：它持有 {@link TableMeta} 中定义的列布局信息
- * （{@code offset}、{@code len}、{@link ValueType}），从 {@link Record} 中按偏移量切片读取字节，
- * 再反序列化为 {@link Value} 对象供上层算子（Filter、Join、Project 等）使用。
- * </p>
+ * TableTuple 正是连接这两层的桥梁：它持有 TableMeta 中定义的列布局信息
+ * （offset、len、ValueType），从 Record 中按偏移量切片读取字节，
+ * 再反序列化为 Value 对象供上层算子（Filter、Join、Project 等）使用。
+ * 
  *
  * <h3>字节 → 列值的解码流程（答辩要点）</h3>
- * <ol>
- *   <li>调用方传入 {@link TabCol}（表名 + 列名）定位目标列；</li>
- *   <li>通过 {@link TableMeta#getColumnMeta(String)} 查得 {@link ColumnMeta}，
- *       其中 {@code offset} 表示该列在记录字节块中的起始位置，
- *       {@code len} 表示该列占用的字节长度（INTEGER/FLOAT 固定 8 字节，CHAR 固定 64 字节）；</li>
- *   <li>调用 {@link Record#GetColumnValue(int, int)}，从底层 {@link ByteBuf} 中
- *       截取 {@code [offset, offset+len)} 区间的原始字节；</li>
- *   <li>{@link #convertByteBufToValue(ByteBuf, ValueType)} 按类型解析：
- *       INTEGER → {@code getLong(0)}，FLOAT → {@code getDouble(0)}，
- *       CHAR → 读取 64 字节 UTF-8 字符序列（与 {@link Value#ToByte()} 编码对称）。</li>
- * </ol>
+ * 
+ *   调用方传入 TabCol（表名 + 列名）定位目标列；
+ *   通过 TableMeta#getColumnMeta(String) 查得 ColumnMeta，
+ *       其中 offset 表示该列在记录字节块中的起始位置，
+ *       len 表示该列占用的字节长度（INTEGER/FLOAT 固定 8 字节，CHAR 固定 64 字节）；
+ *   调用 int)，从底层 ByteBuf 中
+ *       截取 [offset, offset+len) 区间的原始字节；
+ *   ValueType) 按类型解析：
+ *       INTEGER → getLong(0)，FLOAT → getDouble(0)，
+ *       CHAR → 读取 64 字节 UTF-8 字符序列（与 Value#ToByte() 编码对称）。
+ * 
  *
  * <h3>与 RID 的关系</h3>
- * <p>
- * 每个 {@code TableTuple} 还绑定一个 {@link RID}（Record ID），
+ * 
+ * 每个 TableTuple 还绑定一个 RID（Record ID），
  * 用于唯一标识该记录在表文件中的物理位置（页号 + 槽号）。
- * 索引扫描（Task 3）通过 B+ 树查得 RID 后，再借助 {@code TableTuple} 读取完整行。
- * </p>
- *
- * @see Tuple 元组抽象基类，提供表达式求值等通用能力
- * @see ColumnMeta 列元数据，定义 offset/len/type
- * @see Record 底层字节记录
+ * 索引扫描（Task 3）通过 B+ 树查得 RID 后，再借助 TableTuple 读取完整行。
+ * 
+ * * 相关：Tuple（元组抽象基类，提供表达式求值等通用能力）
+ * 相关：ColumnMeta（列元数据，定义 offset/len/type）
+ * 相关：Record（底层字节记录）
  */
 public class TableTuple extends Tuple {
     /** 逻辑表名，用于列引用时的表名匹配（多表 JOIN 场景下区分同名列）。 */
@@ -74,12 +73,12 @@ public class TableTuple extends Tuple {
     }
 
     /**
-     * 按列名从物理记录中解码出一个 {@link Value}。
-     * <p>
+     * 按列名从物理记录中解码出一个 Value。
+     * 
      * 核心步骤：TabCol → ColumnMeta → (offset, len) → Record.GetColumnValue → 类型转换。
-     * 若 {@code tabCol} 指定的表名与当前元组表名不一致，或列不存在，返回 {@code null}
-     * （表示该列不属于本元组，由 {@link JoinTuple}/{@link CorrelatedTuple} 转发到其他子元组）。
-     * </p>
+     * 若 tabCol 指定的表名与当前元组表名不一致，或列不存在，返回 null
+     * （表示该列不属于本元组，由 JoinTuple/CorrelatedTuple 转发到其他子元组）。
+     * 
      *
      * @param tabCol 目标列的 (表名, 列名) 标识
      * @return 解码后的列值；列不属于本表时返回 null
@@ -98,26 +97,16 @@ public class TableTuple extends Tuple {
         int len = columnMeta.getLen();
         // 从 Record 的 ByteBuf 中切片读取该列的原始字节
         ByteBuf columnValueBuf = record.GetColumnValue(offset, len);
-        return convertByteBufToValue(columnValueBuf, columnMeta.type);
+        return convertByteBufToValue(columnValueBuf, columnMeta.type, len);
     }
 
-    /**
-     * 将列切片字节缓冲区反序列化为强类型 {@link Value}。
-     * <p>
-     * 解码规则与 {@link Value#FromByte(byte[], ValueType)} / {@link Value#ToByte()} 保持一致，
-     * 保证写入与读取的对称性。CHAR 类型固定读取 64 字节（含长度前缀的 UTF-8 编码）。
-     * </p>
-     *
-     * @param byteBuf    列切片 ByteBuf（从 offset 起 len 字节）
-     * @param columnType 列的数据类型
-     * @return 对应的 Value 对象
-     * @throws DBException 遇到不支持的数据类型时抛出
-     */
-    private Value convertByteBufToValue(ByteBuf byteBuf, ValueType columnType) throws DBException {
+    private Value convertByteBufToValue(ByteBuf byteBuf, ValueType columnType, int len) throws DBException {
         if (columnType == ValueType.INTEGER) {
             return new Value(byteBuf.getLong(0));
         } else if (columnType == ValueType.CHAR) {
-            return new Value(byteBuf.getCharSequence(0, 64, java.nio.charset.StandardCharsets.UTF_8).toString());
+            byte[] bytes = new byte[len];
+            byteBuf.getBytes(0, bytes);
+            return Value.FromByte(bytes, ValueType.CHAR);
         } else if (columnType == ValueType.FLOAT) {
             return new Value(byteBuf.getDouble(0));
         } else {
@@ -126,7 +115,7 @@ public class TableTuple extends Tuple {
     }
 
     /**
-     * 返回本元组的完整列模式（Schema），顺序与 {@link TableMeta#columns_list} 一致。
+     * 返回本元组的完整列模式（Schema），顺序与 TableMeta#columns_list 一致。
      * 每条记录对应一个 TabCol（表名 + 列名）。
      *
      * @return 本表所有列的 TabCol 数组

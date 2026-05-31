@@ -6,16 +6,14 @@ import io.netty.buffer.ByteBuf;
 /**
  * 记录页句柄——将 BufferPool 中的一页 Page 解析为「页头 + bitmap + slots」三段视图。
  *
- * <p><b>页内切片划分（基于 fileHdr 中的 bitmap_size 与 record_size）：</b></p>
- * <pre>
+ * 页内切片划分（基于 fileHdr 中的 bitmap_size 与 record_size）：
+ * 
  *   page.data[0 .. 7]                    → pageHdr
  *   page.data[8 .. 8+bitmap_size-1]      → bitmap
  *   page.data[8+bitmap_size .. 4095]     → slots（N × record_size）
- * </pre>
+ * 
  *
- * <p>所有 slice 与底层 Page.data 共享内存，修改 slot 即直接修改缓冲池中的页（需 unpin 时标 dirty）。</p>
- *
- * @see RecordFileHandle#FetchPageHandle
+ * 所有 slice 与底层 Page.data 共享内存，修改 slot 即直接修改缓冲池中的页（需 unpin 时标 dirty）。
  */
 public class RecordPageHandle {
     /** 所属表的文件头（提供 record_size、bitmap_size、slots_per_page）。 */

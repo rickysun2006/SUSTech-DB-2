@@ -20,40 +20,38 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 聚合（Aggregation）物理算子，实现 {@code COUNT}、{@code MAX}、{@code MIN} 及 {@code GROUP BY}。
- * <p>
- * <b>Volcano 模型中的角色</b>：一元算子，但属于<b>物化算子（Blocking Operator）</b>——
- * 在首次 {@code hasNext()} 时通过 {@link #evaluateAggregations()} 读尽子算子全部输入，
- * 在内存 {@code LinkedHashMap} 中按分组键累加，之后像迭代器一样逐组输出 {@link AggregateTuple}。
+ * 聚合（Aggregation）物理算子，实现 COUNT、MAX、MIN 及 GROUP BY。
+ * 
+ * 这个类是干什么的：有一个输入的算子，但属于需要先把数据都读进内存的算物（Blocking Operator）——
+ * 在首次 hasNext() 时通过 #evaluateAggregations() 读尽子算子全部输入，
+ * 在内存 LinkedHashMap 中按分组键累加，之后像迭代器一样逐组输出 AggregateTuple。
  * 打破了纯流水线：子算子在聚合阶段被一次性消费完毕。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>上游</b>：通常是 Filter 之后的 Scan/Join 结果（已过滤的宽表行）；</li>
- *   <li><b>下游</b>：Sort（ORDER BY 在聚合之后）、Project，或执行引擎；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalAggregateOperator}，与 LogicalProjectOperator 互斥构建
- *       （有聚合函数或 GROUP BY 时走 Aggregate，否则走 Project）。</li>
- * </ul>
- * </p>
- * <p>
- * <b>分组与聚合流程</b>：
- * <ol>
- *   <li>对每行输入计算 GROUP BY 表达式值，拼接为 groupKey；</li>
- *   <li>同一 groupKey 对应一个 {@link GroupAccumulator}，累加 COUNT/MAX/MIN；</li>
- *   <li>扫描结束后将每个 GroupAccumulator 转为 AggregateTuple 存入 resultTuples；</li>
- *   <li>无 GROUP BY 时 groupKey 恒为 ""，全表视为一组，输出一行聚合结果。</li>
- * </ol>
- * </p>
- * <p>
- * <b>Task 对应关系</b>：
- * <ul>
- *   <li><b>Task 2 基础（10 分 Q&A）</b>：{@code COUNT(*)} 及带 WHERE 的条件计数；</li>
- *   <li><b>Task 2 进阶</b>：{@code MAX}/{@code MIN}、{@code GROUP BY} 多组输出。</li>
- * </ul>
- * </p>
- *
- * @see AggregateTuple
+ * 
+ * 
+ * 和其他算子的关系：
+ * 
+ *   上游：通常是 Filter 之后的 Scan/Join 结果（已过滤的宽表行）；
+ *   下游：Sort（ORDER BY 在聚合之后）、Project，或执行引擎；
+ *   逻辑对应：LogicalAggregateOperator，与 LogicalProjectOperator 互斥构建
+ *       （有聚合函数或 GROUP BY 时走 Aggregate，否则走 Project）。
+ * 
+ * 
+ * 
+ * 分组与聚合流程：
+ * 
+ *   对每行输入计算 GROUP BY 表达式值，拼接为 groupKey；
+ *   同一 groupKey 对应一个 GroupAccumulator，累加 COUNT/MAX/MIN；
+ *   扫描结束后将每个 GroupAccumulator 转为 AggregateTuple 存入 resultTuples；
+ *   无 GROUP BY 时 groupKey 恒为 ""，全表视为一组，输出一行聚合结果。
+ * 
+ * 
+ * 
+ * 对应作业：
+ * 
+ *   Task 2 基础（10 分 Q&A）：COUNT(*) 及带 WHERE 的条件计数；
+ *   Task 2 进阶：MAX/MIN、GROUP BY 多组输出。
+ * 
+ * 
  */
 public class AggregateOperator implements PhysicalOperator {
 
@@ -94,7 +92,7 @@ public class AggregateOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：若尚未聚合则先触发 evaluateAggregations()，再判断 resultTuples 是否还有未输出行。
+     * 看还有没有下一行：若尚未聚合则先触发 evaluateAggregations()，再判断 resultTuples 是否还有未输出行。
      */
     @Override
     public boolean hasNext() throws DBException {
@@ -108,7 +106,7 @@ public class AggregateOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：初始化子算子并清空聚合结果缓存。
+     * 打开算子，开始执行：初始化子算子并清空聚合结果缓存。
      */
     @Override
     public void Begin() throws DBException {
@@ -121,7 +119,7 @@ public class AggregateOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：从物化结果列表中取下一组聚合行。
+     * 移到下一行：从物化结果列表中取下一组聚合行。
      */
     @Override
     public void Next() throws DBException {
@@ -134,7 +132,7 @@ public class AggregateOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：返回当前聚合结果元组。
+     * 取出当前这一行：返回当前聚合结果元组。
      */
     @Override
     public Tuple Current() {
@@ -142,7 +140,7 @@ public class AggregateOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：关闭子算子并重置物化状态。
+     * 关闭算子，释放资源：关闭子算子并重置物化状态。
      */
     @Override
     public void Close() {
@@ -191,9 +189,9 @@ public class AggregateOperator implements PhysicalOperator {
 
     /**
      * 核心物化逻辑：读尽子算子所有行，按分组键累加，生成 resultTuples。
-     * <p>
+     * 
      * 使用 LinkedHashMap 保持分组插入顺序，便于 ORDER BY 前的稳定输出。
-     * </p>
+     * 
      */
     private void evaluateAggregations() throws DBException {
         Map<String, GroupAccumulator> groups = new LinkedHashMap<>();

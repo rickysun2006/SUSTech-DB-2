@@ -5,17 +5,15 @@ import io.netty.buffer.ByteBuf;
 /**
  * 页内 slot 位图（BitMap）工具类——用位标记每个 slot 的占用状态。
  *
- * <p><b>编码规则（答辩要点）：</b></p>
- * <ul>
- *   <li>每 8 个 slot 占 1 字节（{@link #BITMAP_WIDTH}=8）。</li>
- *   <li>pos 所在字节 bucket = pos/8；位 mask = 0x80 &gt;&gt;&gt; (pos%8)（<b>高位对应低 slot 号</b>）。</li>
- *   <li>set = OR mask；reset = AND ~mask；isSet 检测对应 bit。</li>
- * </ul>
+ * 编码规则（答辩要点）：
+ * 
+ *   每 8 个 slot 占 1 字节（#BITMAP_WIDTH=8）。
+ *   pos 所在字节 bucket = pos/8；位 mask = 0x80 &gt;&gt;&gt; (pos%8)（高位对应低 slot 号）。
+ *   set = OR mask；reset = AND ~mask；isSet 检测对应 bit。
+ * 
  *
- * <p>Insert 时用 {@link #firstBit}(false, ...) 找第一个空闲 slot；
- * Delete 时用 {@link #reset} 释放 slot。</p>
- *
- * @see RecordFileHandle#InsertRecord
+ * Insert 时用 #firstBit(false, ...) 找第一个空闲 slot；
+ * Delete 时用 #reset 释放 slot。
  */
 public class BitMap {
     /** 每个字节表示 8 个 slot。 */
@@ -50,7 +48,7 @@ public class BitMap {
     }
 
     /**
-     * 从 curr+1 起扫描，找下一个 bit 值等于 {@code bit} 的 slot 索引。
+     * 从 curr+1 起扫描，找下一个 bit 值等于 bit 的 slot 索引。
      *
      * @return 找到则返回索引；否则返回 maxN
      */
@@ -64,7 +62,7 @@ public class BitMap {
     }
 
     /**
-     * 找第一个 bit 值等于 {@code bit} 的 slot。
+     * 找第一个 bit 值等于 bit 的 slot。
      * Insert 时传 bit=false 即找第一个空闲 slot。
      */
     public static int firstBit(boolean bit, ByteBuf bm, int maxN) {

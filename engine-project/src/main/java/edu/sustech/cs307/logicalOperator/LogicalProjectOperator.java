@@ -12,31 +12,29 @@ import net.sf.jsqlparser.statement.select.AllColumns;
 import net.sf.jsqlparser.statement.select.SelectItem;
 
 /**
- * 逻辑投影算子，对应关系代数中的 <b>投影 π</b>，选取并重命名输出列。
- * <p>
- * <b>逻辑计划节点含义</b>：从子算子输出的宽元组中，仅保留 {@code SELECT} 列表指定的列
- *（{@code selectItems}），丢弃其余列。不支持聚合函数——含 {@code COUNT/SUM} 等时由
- * {@link LogicalAggregateOperator} 处理。
- * <p>
- * <b>在 LogicalPlanner 树中的位置</b>：
+ * 逻辑投影算子，对应关系代数中的 投影 π，选取并重命名输出列。
+ * 
+ * 逻辑计划节点含义：从子算子输出的宽元组中，仅保留 SELECT 列表指定的列
+ *（selectItems），丢弃其余列。不支持聚合函数——含 COUNT/SUM 等时由
+ * LogicalAggregateOperator 处理。
+ * 
+ * 在 LogicalPlanner 树中的位置：
  * 在 Filter/Join 之上、Sort 之下（Sort 为最外层时 Project 在其下）：
- * <pre>
+ * 
  *   ... → Filter/Join → LogicalProjectOperator → [LogicalSortOperator]
- * </pre>
- * 当 SELECT 既无 GROUP BY 也无聚合函数时，{@code handleSelect} 使用本算子；
- * 否则使用 {@link LogicalAggregateOperator} 替代。
- * {@code selectItems} 直接来自 {@code PlainSelect.getSelectItems()}。
- * <p>
- * <b>与 PhysicalPlanner 的对应</b>：
- * {@link edu.sustech.cs307.optimizer.PhysicalPlanner#handleProject} 映射为
- * {@link edu.sustech.cs307.physicalOperator.ProjectOperator}，
- * 在迭代输出时按 {@link #getOutputSchema()} 定义的 {@link TabCol} 列表提取列值。
- * <p>
- * <b>输出 schema</b>：{@link #getOutputSchema()} 解析 {@code *}、{@code table.col} 等形式，
+ * 
+ * 当 SELECT 既无 GROUP BY 也无聚合函数时，handleSelect 使用本算子；
+ * 否则使用 LogicalAggregateOperator 替代。
+ * selectItems 直接来自 PlainSelect.getSelectItems()。
+ * 
+ * 与 PhysicalPlanner 的对应：
+ * PhysicalPlanner#handleProject 映射为
+ * ProjectOperator，
+ * 在迭代输出时按 #getOutputSchema() 定义的 TabCol 列表提取列值。
+ * 
+ * 输出 schema：#getOutputSchema() 解析 *、table.col 等形式，
  * 供物理 ProjectOperator 定位列在输入元组中的偏移。
- *
- * @see LogicalAggregateOperator
- * @see LogicalSortOperator
+ * * 相关：LogicalAggregateOperator（* @see LogicalSortOperator）
  */
 public class LogicalProjectOperator extends LogicalOperator {
 
@@ -68,7 +66,7 @@ public class LogicalProjectOperator extends LogicalOperator {
     /**
      * 根据 SELECT 列表推导输出列 schema（表名 + 列名），供物理 ProjectOperator 使用。
      *
-     * @return 输出列描述列表 {@link TabCol}
+     * @return 输出列描述列表 TabCol
      * @throws DBException 遇到不支持的表达式类型（如聚合函数）时抛出
      */
     public List<TabCol> getOutputSchema() throws DBException {

@@ -11,31 +11,29 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 投影（Projection）物理算子，实现 SQL {@code SELECT} 列列表的列裁剪。
- * <p>
- * <b>Volcano 模型中的角色</b>：一元算子，对子算子输出的每一行按 {@code outputSchema} 指定的
- * (表名, 列名) 对提取子集，包装为 {@link ProjectTuple} 向上返回。Schema 变窄但行数不变
+ * 投影（Projection）物理算子，实现 SQL SELECT 列列表的列裁剪。
+ * 
+ * 这个类是干什么的：有一个输入的算子，对子算子输出的每一行按 outputSchema 指定的
+ * (表名, 列名) 对提取子集，包装为 ProjectTuple 向上返回。Schema 变窄但行数不变
  * （与 Filter 相反：Filter 减行，Project 减列）。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>上游</b>：Filter、Join、Aggregate、Sort 等（逻辑计划中 Project 通常在 Filter 之后，
- *       有 ORDER BY 时 Sort 在 Project 之前）；</li>
- *   <li><b>下游</b>：执行引擎 {@code DBEntry} 直接消费，或作为计划树根节点；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalProjectOperator}，由 {@code PhysicalPlanner.handleProject} 生成。</li>
- * </ul>
- * </p>
- * <p>
- * <b>SELECT * 处理</b>：若 outputSchema 仅含 {@code ("*", "*")}，构造时将展开为子算子全部列，
+ * 
+ * 
+ * 和其他算子的关系：
+ * 
+ *   上游：Filter、Join、Aggregate、Sort 等（逻辑计划中 Project 通常在 Filter 之后，
+ *       有 ORDER BY 时 Sort 在 Project 之前）；
+ *   下游：执行引擎 DBEntry 直接消费，或作为计划树根节点；
+ *   逻辑对应：LogicalProjectOperator，由 PhysicalPlanner.handleProject 生成。
+ * 
+ * 
+ * 
+ * SELECT * 处理：若 outputSchema 仅含 ("*", "*")，构造时将展开为子算子全部列，
  * 等价于不做列裁剪但仍走 ProjectTuple 包装路径。
- * </p>
- * <p>
- * <b>Task 对应关系</b>：<b>Task 2 基础</b> — SELECT 任意列投影（非仅 *），
+ * 
+ * 
+ * 对应作业：Task 2 基础 — SELECT 任意列投影（非仅 *），
  * 是逻辑计划构建中「无聚合则 Project、有聚合则 Aggregate」二选一分支的物理实现。
- * </p>
- *
- * @see ProjectTuple
+ * 
  */
 public class ProjectOperator implements PhysicalOperator {
 
@@ -66,7 +64,7 @@ public class ProjectOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：直接委托子算子，投影不改变行数。
+     * 看还有没有下一行：直接委托子算子，投影不改变行数。
      */
     @Override
     public boolean hasNext() throws DBException {
@@ -74,7 +72,7 @@ public class ProjectOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：递归初始化子算子。
+     * 打开算子，开始执行：递归初始化子算子。
      */
     @Override
     public void Begin() throws DBException {
@@ -82,11 +80,11 @@ public class ProjectOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：从子算子取一行并构造 ProjectTuple。
-     * <p>
+     * 移到下一行：从子算子取一行并构造 ProjectTuple。
+     * 
      * 拉取链：hasNext 确认有数据 → child.Next() → child.Current() → new ProjectTuple(...)。
      * ProjectTuple 按 TabCol 列表从输入 Tuple 中按名取值，支持跨表 JOIN 后的列消歧。
-     * </p>
+     * 
      */
     @Override
     public void Next() throws DBException {
@@ -104,7 +102,7 @@ public class ProjectOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：返回当前投影后的元组。
+     * 取出当前这一行：返回当前投影后的元组。
      */
     @Override
     public Tuple Current() {
@@ -112,7 +110,7 @@ public class ProjectOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：递归关闭子算子。
+     * 关闭算子，释放资源：递归关闭子算子。
      */
     @Override
     public void Close() {

@@ -5,22 +5,21 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 /**
  * 索引元数据（IndexMeta）：描述一张表上某个索引的逻辑信息。
- * <p>
- * 索引元信息存储在 {@link TableMeta#getIndexes()} 中，由 {@link MetaManager#createIndex}
- * 注册并持久化到 {@code meta_data.json}。实际的 B+ 树数据结构由
- * {@link edu.sustech.cs307.index.BPlusTreeIndex} 在运行时维护。
- * </p>
+ * 
+ * 索引元信息存储在 TableMeta#getIndexes() 中，由 MetaManager#createIndex
+ * 注册并持久化到 meta_data.json。实际的 B+ 树数据结构由
+ * BPlusTreeIndex 在运行时维护。
+ * 
  *
  * <h3>字段说明</h3>
- * <ul>
- *   <li>{@code indexName} — 索引的全局唯一名称</li>
- *   <li>{@code columnName} — 被索引的列名（当前仅支持单列索引）</li>
- *   <li>{@code type} — 索引类型，当前仅 {@link TableMeta.IndexType#BTREE}</li>
- * </ul>
- *
- * @see TableMeta.IndexType 索引类型枚举
- * @see MetaManager#createIndex  CREATE INDEX 的 Catalog 注册
- * @see edu.sustech.cs307.index.BPlusTreeIndex  B+ 树物理实现
+ * 
+ *   indexName — 索引的全局唯一名称
+ *   columnName — 被索引的列名（当前仅支持单列索引）
+ *   type — 索引类型，当前仅 IndexType#BTREE
+ * 
+ * * 相关：IndexType（索引类型枚举）
+ * 相关：MetaManager#createIndex（CREATE INDEX 的 Catalog 注册）
+ * 相关：BPlusTreeIndex（B+ 树物理实现）
  */
 public class IndexMeta {
     /** 索引名称，全局唯一。 */

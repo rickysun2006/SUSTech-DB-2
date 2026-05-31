@@ -11,36 +11,14 @@ import edu.sustech.cs307.tuple.Tuple;
 import net.sf.jsqlparser.expression.Expression;
 
 /**
- * 嵌套循环连接（Nested Loop Join）物理算子，实现两表 JOIN 的笛卡尔积枚举。
- * <p>
- * <b>Volcano 模型中的角色</b>：二元算子（Binary Operator），拥有左、右两个子算子；
- * 对左表每一行，重置并完整扫描右表，将 (leftTuple, rightTuple) 拼接为 {@link JoinTuple} 输出。
- * 本类<b>不执行 ON 等值过滤</b>——连接条件由外层 {@code FilterOperator} 负责（见 PhysicalPlanner.handleJoin）。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>左子算子 leftOperator</b>：驱动表（外层循环），通常是某表的 Scan/Filter；</li>
- *   <li><b>右子算子 rightOperator</b>：被驱动表（内层循环），每换一行左表则 Close+Begin 重扫；</li>
- *   <li><b>下游</b>：外层 FilterOperator（ON 条件）、Project、Aggregate 等；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalJoinOperator} → NestedLoopJoinOperator + FilterOperator。</li>
- * </ul>
- * </p>
- * <p>
- * <b>算法（答辩重点）</b>：
- * <pre>
- * for each row L in left:
- *     reset right scan
- *     for each row R in right:
- *         emit JoinTuple(L, R)   // 由外层 Filter 再筛 ON 条件
- * </pre>
- * 时间复杂度 O(|L| × |R|)，适合小表或教学实现；生产环境常用 Hash Join / Sort-Merge Join。
- * </p>
- * <p>
- * <b>Task 对应关系</b>：<b>Task 2 进阶</b> — 等值连接（Nested Loop Join + ON 过滤）。
- * </p>
+ * 两表连接（Nested Loop Join，嵌套循环）。
  *
- * @see JoinTuple
+ * 思路：左表取一行，右表从头扫到尾，每配一对就输出一行 JoinTuple。
+ * 左表换行后，右表重新从头扫。数据多时会慢，但写法简单，适合作业演示。
+ *
+ * 注意：ON 条件（如 a.id = b.id）不在这里做，由外面包一层 FilterOperator 过滤。
+ * 左边、右边各接一个扫表算子；上面还可能接 Filter、Project 等。
+ * 对应 Task 2 的两表 JOIN。
  */
 public class NestedLoopJoinOperator implements PhysicalOperator {
 
@@ -80,7 +58,7 @@ public class NestedLoopJoinOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：若未预取则调用 advance() 寻找下一对 (L,R)。
+     * 看还有没有下一行：若未预取则调用 advance() 寻找下一对 (L,R)。
      */
     @Override
     public boolean hasNext() throws DBException {
@@ -94,7 +72,7 @@ public class NestedLoopJoinOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：递归 Begin 左右子算子，初始化连接状态机。
+     * 打开算子，开始执行：递归 Begin 左右子算子，初始化连接状态机。
      */
     @Override
     public void Begin() throws DBException {
@@ -108,7 +86,7 @@ public class NestedLoopJoinOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：标记当前连接结果为已消费。
+     * 移到下一行：标记当前连接结果为已消费。
      */
     @Override
     public void Next() throws DBException {
@@ -122,7 +100,7 @@ public class NestedLoopJoinOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：返回当前 JoinTuple。
+     * 取出当前这一行：返回当前 JoinTuple。
      */
     @Override
     public Tuple Current() {
@@ -130,7 +108,7 @@ public class NestedLoopJoinOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：递归关闭左右子算子。
+     * 关闭算子，释放资源：递归关闭左右子算子。
      */
     @Override
     public void Close() {
@@ -153,11 +131,11 @@ public class NestedLoopJoinOperator implements PhysicalOperator {
 
     /**
      * 嵌套循环核心：推进到下一对 (leftTuple, rightTuple) 并构造 JoinTuple。
-     * <p>
+     * 
      * 状态机：needNewLeft 为 true 时从左表取新行并重置右表扫描；
      * 否则从右表取下一行并与当前 leftTuple 拼接。
      * 右表耗尽则 needNewLeft 置 true，回到外层循环。
-     * </p>
+     * 
      *
      * @return 找到下一连接行返回 true，两表均耗尽返回 false
      */

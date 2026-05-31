@@ -17,39 +17,38 @@ import edu.sustech.cs307.exception.ExceptionTypes;
 
 /**
  * 元数据管理器（MetaManager）：数据库 Catalog 的统一入口，负责表/列/索引元信息的 CRUD 与持久化。
- * <p>
+ * 
  * Catalog（数据字典）记录数据库中有哪些表、每张表有哪些列（类型、偏移、长度）、
- * 建立了哪些索引等信息。{@code MetaManager} 在内存中维护 {@code Map<String, TableMeta>}，
- * 并通过 JSON 文件 {@code meta_data.json} 实现持久化，使引擎重启后能恢复 Schema。
- * </p>
+ * 建立了哪些索引等信息。MetaManager 在内存中维护 Map<String, TableMeta>，
+ * 并通过 JSON 文件 meta_data.json 实现持久化，使引擎重启后能恢复 Schema。
+ * 
  *
  * <h3>持久化机制（答辩要点）</h3>
- * <ol>
- *   <li><b>启动加载</b>：构造时调用 {@link #loadFromJson()}，从 {@code ROOT_DIR/meta_data.json}
- *       反序列化为 {@code Map<String, TableMeta>}（Jackson + {@link TableMeta} 的 @JsonCreator）；</li>
- *   <li><b>变更保存</b>：每次 CREATE/DROP TABLE、ADD/DROP COLUMN、CREATE/DROP INDEX 后
- *       调用 {@link #saveToJson()} 将整个 tables 映射写回 JSON；</li>
- *   <li><b>目录保障</b>：save 前检查 ROOT_DIR 是否存在，不存在则 {@code mkdirs()}。</li>
- * </ol>
+ * 
+ *   启动加载：构造时调用 #loadFromJson()，从 ROOT_DIR/meta_data.json
+ *       反序列化为 Map<String, TableMeta>（Jackson + TableMeta 的 @JsonCreator）；
+ *   变更保存：每次 CREATE/DROP TABLE、ADD/DROP COLUMN、CREATE/DROP INDEX 后
+ *       调用 #saveToJson() 将整个 tables 映射写回 JSON；
+ *   目录保障：save 前检查 ROOT_DIR 是否存在，不存在则 mkdirs()。
+ * 
  *
  * <h3>DDL 操作一览</h3>
- * <ul>
- *   <li>{@link #createTable} / {@link #dropTable} — 表的创建与删除</li>
- *   <li>{@link #addColumnInTable} / {@link #dropColumnInTable} — 列的增删</li>
- *   <li>{@link #createIndex} / {@link #dropIndex} — B+ 树索引的元信息注册与移除</li>
- *   <li>{@link #getTable} / {@link #getTableNames} — 查询 Catalog</li>
- * </ul>
+ * 
+ *   #createTable / #dropTable — 表的创建与删除
+ *   #addColumnInTable / #dropColumnInTable — 列的增删
+ *   #createIndex / #dropIndex — B+ 树索引的元信息注册与移除
+ *   #getTable / #getTableNames — 查询 Catalog
+ * 
  *
  * <h3>与存储层的关系</h3>
- * <p>
- * {@link TableMeta} 中的 {@link ColumnMeta#offset} 和 {@link ColumnMeta#len}
- * 定义了定长记录在页面中的列布局，{@link edu.sustech.cs307.tuple.TableTuple}
+ * 
+ * TableMeta 中的 ColumnMeta#offset 和 ColumnMeta#len
+ * 定义了定长记录在页面中的列布局，TableTuple
  * 依赖这些信息完成字节 → Value 的解码。
- * </p>
- *
- * @see TableMeta  单张表的元数据
- * @see ColumnMeta 列级元数据（name, type, offset, len）
- * @see IndexMeta  索引元数据（indexName, columnName, type）
+ * 
+ * * 相关：TableMeta（单张表的元数据）
+ * 相关：ColumnMeta（列级元数据（name, type, offset, len））
+ * 相关：IndexMeta（索引元数据（indexName, columnName, type））
  */
 public class MetaManager {
     /** 元数据持久化文件名，位于 ROOT_DIR 下。 */
@@ -107,7 +106,7 @@ public class MetaManager {
 
     /**
      * ALTER TABLE ADD COLUMN：向已有表追加列定义。
-     * 列的 offset/len 由 {@link TableMeta#addColumn} 内部计算。
+     * 列的 offset/len 由 TableMeta#addColumn 内部计算。
      */
     public void addColumnInTable(String tableName, ColumnMeta column) throws DBException {
         if (!tables.containsKey(tableName)) {
@@ -185,7 +184,7 @@ public class MetaManager {
     }
 
     /**
-     * 将内存中的 tables 映射序列化为 JSON 并写入 {@code ROOT_DIR/meta_data.json}。
+     * 将内存中的 tables 映射序列化为 JSON 并写入 ROOT_DIR/meta_data.json。
      * 每次 DDL 变更后调用，保证 Catalog 与磁盘一致。
      */
     public void saveToJson() throws DBException {
@@ -201,7 +200,7 @@ public class MetaManager {
     }
 
     /**
-     * 从 {@code ROOT_DIR/meta_data.json} 反序列化加载 Catalog。
+     * 从 ROOT_DIR/meta_data.json 反序列化加载 Catalog。
      * 文件不存在时静默跳过（空数据库首次启动）。
      */
     private void loadFromJson() throws DBException {

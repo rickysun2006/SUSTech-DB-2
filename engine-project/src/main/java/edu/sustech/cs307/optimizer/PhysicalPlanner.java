@@ -6,6 +6,7 @@ import java.util.List;
 
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.exception.ExceptionTypes;
+import edu.sustech.cs307.logicalOperator.LogicalDeleteOperator;
 import edu.sustech.cs307.logicalOperator.LogicalFilterOperator;
 import edu.sustech.cs307.logicalOperator.LogicalIndexScanOperator;
 import edu.sustech.cs307.logicalOperator.LogicalInsertOperator;
@@ -18,6 +19,7 @@ import edu.sustech.cs307.logicalOperator.LogicalUpdateOperator;
 import edu.sustech.cs307.meta.ColumnMeta;
 import edu.sustech.cs307.meta.TableMeta;
 import edu.sustech.cs307.physicalOperator.BPlusTreeIndexScanOperator;
+import edu.sustech.cs307.physicalOperator.DeleteOperator;
 import edu.sustech.cs307.physicalOperator.FilterOperator;
 import edu.sustech.cs307.physicalOperator.InsertOperator;
 import edu.sustech.cs307.physicalOperator.NestedLoopJoinOperator;
@@ -38,26 +40,26 @@ import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionLi
 import net.sf.jsqlparser.statement.select.Values;
 
 /**
- * 物理计划器：把<b>逻辑算子树</b>递归翻译成<b>物理算子树</b>（PhysicalOperator）。
- * <p>
- * 【答辩核心 — 与 LogicalPlanner 的关系】
+ * 物理计划器：把逻辑计划树递归翻译成物理执行树（PhysicalOperator）。
+ * 
+ * 说明：与 LogicalPlanner 的关系
  * LogicalPlanner 回答"扫哪张表、过滤什么"；PhysicalPlanner 回答"用 SeqScan 还是 IndexScan、
  * Join 用 NestedLoop 还是 HashJoin"。本引擎当前映射关系：
- * <ul>
- *   <li>LogicalTableScan → {@link SeqScanOperator}</li>
- *   <li>LogicalIndexScan → {@link BPlusTreeIndexScanOperator}</li>
- *   <li>LogicalFilter → 先递归子树，再包一层 {@link FilterOperator}</li>
- *   <li>LogicalJoin → {@link NestedLoopJoinOperator} + 外层 {@link FilterOperator}（ON 条件）</li>
- *   <li>LogicalProject → {@link ProjectOperator}</li>
- *   <li>LogicalAggregate → {@link edu.sustech.cs307.physicalOperator.AggregateOperator}</li>
- *   <li>LogicalSort → {@link SortOperator}</li>
- *   <li>LogicalInsert / LogicalUpdate → {@link InsertOperator} / {@link UpdateOperator}</li>
- * </ul>
- * <p>
- * 【答辩核心 — 递归生成模式】
- * {@code generateOperator} 对当前逻辑节点做 instanceof 分派；一元算子（Filter/Project/Sort）
- * 先 {@code generateOperator(child)} 得到输入物理子树，再包装本层物理算子。
- * 这与 Volcano 模型一致：物理树结构与逻辑树同形，执行时自顶向下 pull。
+ * 
+ *   LogicalTableScan → SeqScanOperator
+ *   LogicalIndexScan → BPlusTreeIndexScanOperator
+ *   LogicalFilter → 先递归子树，再包一层 FilterOperator
+ *   LogicalJoin → NestedLoopJoinOperator + 外层 FilterOperator（ON 条件）
+ *   LogicalProject → ProjectOperator
+ *   LogicalAggregate → AggregateOperator
+ *   LogicalSort → SortOperator
+ *   LogicalInsert / LogicalUpdate / LogicalDelete → InsertOperator / UpdateOperator / DeleteOperator
+ * 
+ * 
+ * 说明：递归生成模式
+ * generateOperator 对当前逻辑节点做 instanceof 分派；有一个输入的算子（Filter/Project/Sort）
+ * 先 generateOperator(child) 得到输入物理子树，再包装本层物理算子。
+ * 这与 迭代器 模型一致：物理树结构与逻辑树同形，执行时从根算子开始，一层层往下要数据。
  */
 public class PhysicalPlanner {
 
@@ -83,6 +85,8 @@ public class PhysicalPlanner {
             return handleInsert(dbManager, insertOperator);
         } else if (logicalOp instanceof LogicalUpdateOperator updateOperator) {
             return handleUpdate(dbManager, updateOperator);
+        } else if (logicalOp instanceof LogicalDeleteOperator deleteOperator) {
+            return handleDelete(dbManager, deleteOperator);
         } else {
             throw new DBException(ExceptionTypes.UnsupportedOperator(logicalOp.getClass().getSimpleName()));
         }
@@ -119,8 +123,8 @@ public class PhysicalPlanner {
 
     /**
      * Join 物理化：Nested Loop Join + ON 条件 Filter。
-     * <p>
-     * 【答辩可讲】NLJ 产生候选连接行，Join 的 ON 表达式交给外层 FilterOperator 过滤，
+     * 
+     * 可以这样说：NLJ 产生候选连接行，Join 的 ON 表达式交给外层 FilterOperator 过滤，
      * 而不是写死在 NLJ 内部——这样 Filter 逻辑复用 ExpressionEvaluator。
      */
     private static PhysicalOperator handleJoin(DBManager dbManager, LogicalJoinOperator logicalJoinOp)
@@ -265,5 +269,11 @@ public class PhysicalPlanner {
             throw new DBException(ExceptionTypes.InvalidSQL("INSERT", "Unsupported expression list"));
         }
         return new UpdateOperator(scanner, logicalUpdateOp.getTableName(), logicalUpdateOp.getColumns().get(0), logicalUpdateOp.getExpression(), dbManager);
+    }
+
+    private static PhysicalOperator handleDelete(DBManager dbManager, LogicalDeleteOperator logicalDeleteOp)
+            throws DBException {
+        PhysicalOperator scanner = generateOperator(dbManager, logicalDeleteOp.getChild());
+        return new DeleteOperator(scanner, logicalDeleteOp.getTableName(), logicalDeleteOp.getWhereExpr(), dbManager);
     }
 }

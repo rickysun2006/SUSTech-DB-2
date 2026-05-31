@@ -14,39 +14,37 @@ import net.sf.jsqlparser.expression.Expression;
 import net.sf.jsqlparser.expression.operators.conditional.AndExpression;
 
 /**
- * 过滤（Selection）物理算子，实现 SQL {@code WHERE} 子句及 JOIN {@code ON} 条件的行级筛选。
- * <p>
- * <b>Volcano 模型中的角色</b>：一元算子（Unary Operator），包装一个子算子；
- * 对父算子的每次拉取请求，循环向子算子要行，用 {@link ExpressionEvaluator} 求值过滤表达式，
+ * 过滤（Selection）物理算子，实现 SQL WHERE 子句及 JOIN ON 条件的行级筛选。
+ * 
+ * 这个类是干什么的：有一个输入的算子（Unary Operator），包装一个子算子；
+ * 对父算子的每次拉取请求，循环向子算子要行，用 ExpressionEvaluator 求值过滤表达式，
  * 跳过不满足条件的行，直到找到第一个匹配行或子算子耗尽。输出 Schema 与子算子相同（只做行过滤，不改列）。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>上游（子算子 child）</b>：通常是 {@code SeqScanOperator}、{@code BPlusTreeIndexScanOperator}、
- *       {@code NestedLoopJoinOperator}（JOIN 时 ON 条件也包一层 Filter）等；</li>
- *   <li><b>下游（父算子）</b>：{@code ProjectOperator}、{@code AggregateOperator}、
- *       {@code SortOperator}，或执行引擎直接消费；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalFilterOperator}；
- *       JOIN 场景下 {@code PhysicalPlanner.handleJoin} 会在 {@code NestedLoopJoinOperator} 外包一层 Filter 处理 ON 条件。</li>
- * </ul>
- * </p>
- * <p>
- * <b>预取策略（readyForNext 标志）</b>：
- * {@code hasNext()} 可能触发 {@code findNext()} 向子算子预读并缓存匹配行到 {@code currentTuple}；
- * {@code Next()} 被调用后清除预取标志，表示「当前行已被消费」，下次需重新查找。
- * 这保证了 Volcano 协议下 hasNext/Next/Current 的语义一致。
- * </p>
- * <p>
- * <b>Task 对应关系</b>：
- * <ul>
- *   <li><b>Task 2 基础</b>：WHERE 过滤（=、&gt;、&gt;=、&lt;、&lt;=、AND/OR）；</li>
- *   <li><b>Task 2 进阶</b>：IN、NOT IN、EXISTS 等由 {@code ExpressionEvaluator} 支持；</li>
- *   <li><b>Task 2 进阶</b>：等值连接 ON 条件过滤。</li>
- * </ul>
- * </p>
- *
- * @see ExpressionEvaluator
+ * 
+ * 
+ * 和其他算子的关系：
+ * 
+ *   上游（子算子 child）：通常是 SeqScanOperator、BPlusTreeIndexScanOperator、
+ *       NestedLoopJoinOperator（JOIN 时 ON 条件也包一层 Filter）等；
+ *   下游（父算子）：ProjectOperator、AggregateOperator、
+ *       SortOperator，或执行引擎直接消费；
+ *   逻辑对应：LogicalFilterOperator；
+ *       JOIN 场景下 PhysicalPlanner.handleJoin 会在 NestedLoopJoinOperator 外包一层 Filter 处理 ON 条件。
+ * 
+ * 
+ * 
+ * 预取策略（readyForNext 标志）：
+ * hasNext() 可能触发 findNext() 向子算子预读并缓存匹配行到 currentTuple；
+ * Next() 被调用后清除预取标志，表示「当前行已被消费」，下次需重新查找。
+ * 这保证了 迭代器 协议下 hasNext/Next/Current 的语义一致。
+ * 
+ * 
+ * 对应作业：
+ * 
+ *   Task 2 基础：WHERE 过滤（=、&gt;、&gt;=、&lt;、&lt;=、AND/OR）；
+ *   Task 2 进阶：IN、NOT IN、EXISTS 等由 ExpressionEvaluator 支持；
+ *   Task 2 进阶：等值连接 ON 条件过滤。
+ * 
+ * 
  */
 public class FilterOperator implements PhysicalOperator {
 
@@ -77,7 +75,7 @@ public class FilterOperator implements PhysicalOperator {
     }
 
     /**
-     * 多表达式构造：将多个 AND 条件合并为一个 {@link AndExpression} 链。
+     * 多表达式构造：将多个 AND 条件合并为一个 AndExpression 链。
      *
      * @param child      子算子
      * @param whereExpr  条件表达式集合（如 JOIN 的多个 ON 谓词）
@@ -108,10 +106,10 @@ public class FilterOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：递归初始化子算子，清空当前元组与预取状态。
-     * <p>
+     * 打开算子，开始执行：递归初始化子算子，清空当前元组与预取状态。
+     * 
      * 不在 Begin 阶段主动查找第一行，遵循懒求值——等父算子第一次调用 hasNext() 时再拉取。
-     * </p>
+     * 
      */
     @Override
     public void Begin() throws DBException {
@@ -123,11 +121,11 @@ public class FilterOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：判断是否还有满足条件的行。
-     * <p>
-     * 若尚未预取（{@code readyForNext == false}），调用 {@link #findNext()} 向子算子循环拉取并过滤；
-     * 若已预取，直接根据 {@code currentTuple} 是否为 null 判断。
-     * </p>
+     * 看还有没有下一行：判断是否还有满足条件的行。
+     * 
+     * 若尚未预取（readyForNext == false），调用 #findNext() 向子算子循环拉取并过滤；
+     * 若已预取，直接根据 currentTuple 是否为 null 判断。
+     * 
      */
     @Override
     public boolean hasNext() throws DBException {
@@ -144,10 +142,10 @@ public class FilterOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：标记当前预取行为「已消费」，下次 hasNext 将查找下一匹配行。
-     * <p>
+     * 移到下一行：标记当前预取行为「已消费」，下次 hasNext 将查找下一匹配行。
+     * 
      * 若调用时尚未预取，先通过 hasNext() 触发 findNext() 准备第一行。
-     * </p>
+     * 
      */
     @Override
     public void Next() throws DBException {
@@ -166,10 +164,10 @@ public class FilterOperator implements PhysicalOperator {
 
     /**
      * 核心过滤逻辑：循环向子算子拉取，直到找到满足 whereExpr 的行或子算子耗尽。
-     * <p>
-     * Volcano 拉取链：child.hasNext() → child.Next() → child.Current() → 表达式求值。
+     * 
+     * 迭代器 拉取链：child.hasNext() → child.Next() → child.Current() → 表达式求值。
      * whereExpr 为 null 时跳过求值，全部放行。
-     * </p>
+     * 
      *
      * @return 找到匹配行返回 true，否则 false
      */
@@ -195,7 +193,7 @@ public class FilterOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：返回最近一次 findNext 找到的匹配元组。
+     * 取出当前这一行：返回最近一次 findNext 找到的匹配元组。
      */
     @Override
     public Tuple Current() {
@@ -204,7 +202,7 @@ public class FilterOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：递归关闭子算子并重置状态。
+     * 关闭算子，释放资源：递归关闭子算子并重置状态。
      */
     @Override
     public void Close() {

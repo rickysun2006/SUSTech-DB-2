@@ -13,36 +13,34 @@ import edu.sustech.cs307.storage.replacer.PageReplacer;
 /**
  * 缓冲池（Buffer Pool）——数据库引擎的内存页缓存层（Task 1 核心模块）。
  *
- * <p><b>整体架构：</b></p>
- * <pre>
+ * 整体架构：
+ * 
  *   pageMap: PagePosition → frame_id   （页表，逻辑页 → 物理帧）
  *   pages:   ArrayList&lt;Page&gt;           （固定大小的帧数组）
  *   freeList: 尚未映射任何页的空闲帧 id
  *   replacer: LRU/Clock 替换器，管理 unpinned 帧的淘汰顺序
  *   diskManager: 负责 ReadPage / FlushPage 落盘
- * </pre>
+ * 
  *
- * <p><b>Pin / Unpin 语义（答辩必考）：</b></p>
- * <ul>
- *   <li><b>Pin</b>：FetchPage 或 NewPage 成功后 pin_count++；当 pin_count 从 0 变为 1 时，
- *       调用 replacer.Pin，该帧不再参与 LRU 淘汰。</li>
- *   <li><b>Unpin</b>：上层用完页后调用 unpin_page，pin_count--；降为 0 时 replacer.Unpin，
- *       帧进入可淘汰集合。调用者通过 is_dirty 参数告知是否修改过页内容。</li>
- *   <li><b>Dirty Page</b>：dirty=true 表示内存页与磁盘不一致；find_victim_page 或 update_page
- *       覆写帧前必须先 FlushPage 写回，否则数据丢失。</li>
- * </ul>
+ * Pin / Unpin 语义（答辩必考）：
+ * 
+ *   Pin：FetchPage 或 NewPage 成功后 pin_count++；当 pin_count 从 0 变为 1 时，
+ *       调用 replacer.Pin，该帧不再参与 LRU 淘汰。
+ *   Unpin：上层用完页后调用 unpin_page，pin_count--；降为 0 时 replacer.Unpin，
+ *       帧进入可淘汰集合。调用者通过 is_dirty 参数告知是否修改过页内容。
+ *   Dirty Page：dirty=true 表示内存页与磁盘不一致；find_victim_page 或 update_page
+ *       覆写帧前必须先 FlushPage 写回，否则数据丢失。
+ * 
  *
- * <p><b>FetchPage 完整流程：</b></p>
- * <ol>
- *   <li>查 pageMap：若命中 → pin_count++ → 必要时 Pin → 返回 Page（无需磁盘 I/O）。</li>
- *   <li>未命中 → find_victim_page：优先 freeList；否则 replacer.Victim() 选牺牲帧。</li>
- *   <li>牺牲帧若 dirty → diskManager.FlushPage 写回旧页。</li>
- *   <li>update_page：更新 pageMap、清零 data、重置 dirty/pin_count。</li>
- *   <li>diskManager.ReadPage 从磁盘读入新页 → pin_count++ → Pin → 返回 Page。</li>
- * </ol>
- *
- * @see PageReplacer
- * @see DiskManager
+ * FetchPage 完整流程：
+ * 
+ *   查 pageMap：若命中 → pin_count++ → 必要时 Pin → 返回 Page（无需磁盘 I/O）。
+ *   未命中 → find_victim_page：优先 freeList；否则 replacer.Victim() 选牺牲帧。
+ *   牺牲帧若 dirty → diskManager.FlushPage 写回旧页。
+ *   update_page：更新 pageMap、清零 data、重置 dirty/pin_count。
+ *   diskManager.ReadPage 从磁盘读入新页 → pin_count++ → Pin → 返回 Page。
+ * 
+ * * 相关：PageReplacer（* @see DiskManager）
  */
 public class BufferPool {
     /** 缓冲池可容纳的最大帧数（= 内存中最多缓存多少页）。 */
@@ -60,7 +58,7 @@ public class BufferPool {
     private final PageReplacer replacer;
 
     /**
-     * 构造缓冲池，默认使用 {@link LRUReplacer}。
+     * 构造缓冲池，默认使用 LRUReplacer。
      *
      * @param pool_size   帧数量（缓冲池容量）
      * @param diskManager 磁盘管理器
@@ -105,8 +103,8 @@ public class BufferPool {
     /**
      * 从缓冲池获取指定磁盘位置的页——Task 1 最核心的接口。
      *
-     * <p><b>缓存命中路径：</b>pageMap 已有映射 → pin_count++ → 若 0→1 则 Pin → 直接返回。</p>
-     * <p><b>缓存未命中路径：</b>find_victim_page → update_page 绑定新位置 → ReadPage 读盘 → Pin。</p>
+     * 缓存命中路径：pageMap 已有映射 → pin_count++ → 若 0→1 则 Pin → 直接返回。
+     * 缓存未命中路径：find_victim_page → update_page 绑定新位置 → ReadPage 读盘 → Pin。
      *
      * @param position 目标页的逻辑地址（filename + offset）
      * @return 缓冲池中的 Page 对象；若全部帧被 pin 且 freeList 空则返回 null
@@ -144,8 +142,8 @@ public class BufferPool {
     /**
      * 解除对页的固定（Unpin）——与 FetchPage 配对使用。
      *
-     * <p>pin_count 减 1；降为 0 时帧进入 LRU 可淘汰集合。
-     * is_dirty 用按位或（|=）合并，避免覆盖之前的脏标记。</p>
+     * pin_count 减 1；降为 0 时帧进入 LRU 可淘汰集合。
+     * is_dirty 用按位或（|=）合并，避免覆盖之前的脏标记。
      *
      * @param position 目标页位置
      * @param is_dirty 本次访问是否修改了页内容
@@ -192,8 +190,8 @@ public class BufferPool {
     /**
      * 在磁盘上分配新页并载入缓冲池（用于 Record 层扩展表文件）。
      *
-     * <p>流程：find_victim_page → DiskManager.AllocatePage 扩展文件 → update_page →
-     * FlushPage 初始化空页 → Pin 返回。</p>
+     * 流程：find_victim_page → DiskManager.AllocatePage 扩展文件 → update_page →
+     * FlushPage 初始化空页 → Pin 返回。
      */
     public Page NewPage(String filename) throws DBException {
         int frame_id = find_victim_page();
@@ -277,8 +275,8 @@ public class BufferPool {
     /**
      * 清空缓冲池全部缓存——事务快照恢复（Task 4）时调用。
      *
-     * <p>重置 pageMap、freeList、每帧 Page 内容与 replacer，使后续 FetchPage
-     * 从恢复后的磁盘状态重新加载，避免脏缓存与快照不一致。</p>
+     * 重置 pageMap、freeList、每帧 Page 内容与 replacer，使后续 FetchPage
+     * 从恢复后的磁盘状态重新加载，避免脏缓存与快照不一致。
      */
     public void clearAllPages() {
         pageMap.clear();
@@ -297,12 +295,12 @@ public class BufferPool {
     /**
      * 寻找可被覆写的 frame_id（牺牲页选择）。
      *
-     * <p><b>优先级：</b></p>
-     * <ol>
-     *   <li>freeList 非空 → 直接取空闲帧（最快，无 I/O）。</li>
-     *   <li>否则 replacer.Victim() 选 LRU/Clock 牺牲帧。</li>
-     *   <li>牺牲帧若 dirty → 必须先 FlushPage 写回，保证数据不丢失。</li>
-     * </ol>
+     * 优先级：
+     * 
+     *   freeList 非空 → 直接取空闲帧（最快，无 I/O）。
+     *   否则 replacer.Victim() 选 LRU/Clock 牺牲帧。
+     *   牺牲帧若 dirty → 必须先 FlushPage 写回，保证数据不丢失。
+     * 
      *
      * @return frame_id；无可淘汰帧时返回 -1
      */
@@ -325,8 +323,8 @@ public class BufferPool {
     /**
      * 将帧重新绑定到新的 PagePosition（换页/in-place 复用帧）。
      *
-     * <p>若帧上旧页 dirty 则先 Flush；从 pageMap 移除旧映射；清零 data；
-     * 建立新映射并重置 pin_count/dirty。</p>
+     * 若帧上旧页 dirty 则先 Flush；从 pageMap 移除旧映射；清零 data；
+     * 建立新映射并重置 pin_count/dirty。
      */
     private void update_page(Page page, PagePosition new_position, int frame_id) throws DBException {
         if (page.dirty) {

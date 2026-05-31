@@ -33,24 +33,24 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 表达式求值器：对单行 {@link Tuple} 上的 SQL 谓词/表达式做布尔或值计算。
- * <p>
- * 【答辩核心 — 谁调用本类】
- * 主要在 {@link edu.sustech.cs307.physicalOperator.FilterOperator} 的 Next() 循环中调用：
- * 每从子算子拉取一行，用 {@code evaluate(tuple, whereExpr, dbManager)} 判断是否保留。
+ * 表达式求值器：对单行 Tuple 上的 SQL 谓词/表达式做布尔或值计算。
+ * 
+ * 说明：谁调用本类
+ * 主要在 FilterOperator 的 Next() 循环中调用：
+ * 每从子算子拉取一行，用 evaluate(tuple, whereExpr, dbManager) 判断是否保留。
  * Join 的 ON 条件同样经 FilterOperator 间接调用本类。
- * <p>
- * 【答辩核心 — 支持的表达式类型】
- * <ul>
- *   <li>逻辑：NOT / AND / OR</li>
- *   <li>比较：= &gt; &lt; &gt;= &lt;= !=（BinaryExpression）</li>
- *   <li>IN：字面量列表或子查询</li>
- *   <li>EXISTS：相关子查询，用 {@link CorrelatedTuple} 合并外层行与内层行</li>
- * </ul>
- * <p>
- * 【答辩核心 — 列值如何取出】
- * {@link #resolveExpressionValue}：Column → {@code tuple.getValue(new TabCol(表, 列))}；
- * 字面量 → {@link Value}。TableTuple 内部按 ColumnMeta 的 offset/len 从 Record 字节解码。
+ * 
+ * 说明：支持的表达式类型
+ * 
+ *   逻辑：NOT / AND / OR
+ *   比较：= &gt; &lt; &gt;= &lt;= !=（BinaryExpression）
+ *   IN：字面量列表或子查询
+ *   EXISTS：相关子查询，用 CorrelatedTuple 合并外层行与内层行
+ * 
+ * 
+ * 说明：列值如何取出
+ * #resolveExpressionValue：Column → tuple.getValue(new TabCol(表, 列))；
+ * 字面量 → Value。TableTuple 内部按 ColumnMeta 的 offset/len 从 Record 字节解码。
  */
 public final class ExpressionEvaluator {
 
@@ -156,7 +156,7 @@ public final class ExpressionEvaluator {
     }
 
     /**
-     * 执行 EXISTS 内层子查询的 Volcano 迭代。
+     * 执行 EXISTS 内层子查询的 逐行执行。
      * 注意：子查询此处简化为 TableScan + WHERE，未走完整 LogicalPlanner.handleSelect。
      */
     private static boolean executeExists(Select select, DBManager dbManager, Tuple outerTuple) throws DBException {

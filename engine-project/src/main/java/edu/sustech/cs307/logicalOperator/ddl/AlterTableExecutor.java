@@ -11,29 +11,27 @@ import net.sf.jsqlparser.statement.create.table.ColDataType;
 import org.pmw.tinylog.Logger;
 
 /**
- * {@code ALTER TABLE} 语句执行器，支持加列与删列。
- * <p>
- * <b>对应 SQL</b>：
- * <pre>
+ * ALTER TABLE 语句执行器，支持加列与删列。
+ * 
+ * 对应 SQL：
+ * 
  * ALTER TABLE 表名 ADD COLUMN 列名 INT | FLOAT | CHAR | ...;
  * ALTER TABLE 表名 DROP COLUMN 列名;
- * </pre>
+ * 
  * 其他 ALTER 操作（RENAME、MODIFY 等）暂不支持。
- * <p>
- * <b>在 LogicalPlanner 中的位置</b>：
- * 解析 {@link Alter} 后直接 {@code execute()}，不构建逻辑计划。
- * <p>
- * <b>元数据与磁盘变更</b>：
- * <ul>
- *   <li><b>ADD COLUMN</b> — {@link DBManager#addColumn(String, String, ValueType)}：
- *     扩展 {@code TableMeta} 列定义与行长度；已有数据行对新列填默认值/空值；
- *     可能触发数据页 rewrite 以容纳更宽元组。</li>
- *   <li><b>DROP COLUMN</b> — {@link DBManager#dropColumn(String, String)}：
- *     从元数据移除列并重算 offset；重写或标记表中各行以删除该列存储。</li>
- * </ul>
- * 表上已有索引若涉及被删列，行为由 {@code DBManager} 层定义（答辩时可结合实现说明）。
- *
- * @see CreateTableExecutor
+ * 
+ * 在 LogicalPlanner 中的位置：
+ * 解析 Alter 后直接 execute()，不构建逻辑计划。
+ * 
+ * 元数据与磁盘变更：
+ * 
+ *   ADD COLUMN — String, ValueType)：
+ *     扩展 TableMeta 列定义与行长度；已有数据行对新列填默认值/空值；
+ *     可能触发数据页 rewrite 以容纳更宽元组。
+ *   DROP COLUMN — String)：
+ *     从元数据移除列并重算 offset；重写或标记表中各行以删除该列存储。
+ * 
+ * 表上已有索引若涉及被删列，行为由 DBManager 层定义（答辩时可结合实现说明）。
  */
 public class AlterTableExecutor implements DMLExecutor {
     private final Alter alterStmt;
@@ -69,7 +67,7 @@ public class AlterTableExecutor implements DMLExecutor {
     }
 
     /**
-     * 将 SQL 列类型字符串映射为引擎 {@link ValueType}。
+     * 将 SQL 列类型字符串映射为引擎 ValueType。
      *
      * @param colDataType JSQLParser 列类型
      * @return CHAR / INTEGER / FLOAT

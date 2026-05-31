@@ -7,18 +7,16 @@ import io.netty.buffer.Unpooled;
 /**
  * 内存页（Page）——缓冲池中缓存的基本单位，对应磁盘上的一个固定大小数据块。
  *
- * <p><b>答辩要点：</b></p>
- * <ul>
- *   <li>每个 Page 在内存中持有一份 {@link #data} 字节缓冲区，大小固定为 {@link #DEFAULT_PAGE_SIZE}（4KB）。</li>
- *   <li>{@link #position} 标识该帧当前映射的磁盘位置（文件名 + 字节偏移），由 {@link PagePosition} 表示。</li>
- *   <li>{@link #pin_count} 引用计数：FetchPage 时 +1，unpin 时 -1；为 0 时该帧才可被 LRU 替换算法选中。</li>
- *   <li>{@link #dirty} 脏页标志：内存内容已被修改但尚未写回磁盘；替换或 Flush 前需先落盘。</li>
- * </ul>
+ * 答辩要点：
+ * 
+ *   每个 Page 在内存中持有一份 #data 字节缓冲区，大小固定为 #DEFAULT_PAGE_SIZE（4KB）。
+ *   #position 标识该帧当前映射的磁盘位置（文件名 + 字节偏移），由 PagePosition 表示。
+ *   #pin_count 引用计数：FetchPage 时 +1，unpin 时 -1；为 0 时该帧才可被 LRU 替换算法选中。
+ *   #dirty 脏页标志：内存内容已被修改但尚未写回磁盘；替换或 Flush 前需先落盘。
+ * 
  *
- * <p>页内布局（由上层 Record 模块解释）：前 8 字节为页头，其后为 bitmap 与 slot 区。</p>
- *
- * @see BufferPool
- * @see DiskManager
+ * 页内布局（由上层 Record 模块解释）：前 8 字节为页头，其后为 bitmap 与 slot 区。
+ * * 相关：BufferPool（* @see DiskManager）
  */
 public class Page {
     /** 默认页大小：4096 字节（4KB），与磁盘 I/O 单位一致。 */

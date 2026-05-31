@@ -4,33 +4,32 @@ import net.sf.jsqlparser.expression.Expression;
 
 /**
  * 异常类型枚举（ExceptionTypes）：引擎所有可预期错误的分类与消息工厂。
- * <p>
- * 采用枚举单例 + 可变 {@code error_result} 字段的模式：
- * 每个静态工厂方法先调用 {@link #SetErrorResult} 设置本次具体的错误描述，
- * 再返回对应的枚举常量，由 {@link DBException} 构造器拼接最终异常消息。
- * </p>
+ * 
+ * 采用枚举单例 + 可变 error_result 字段的模式：
+ * 每个静态工厂方法先调用 #SetErrorResult 设置本次具体的错误描述，
+ * 再返回对应的枚举常量，由 DBException 构造器拼接最终异常消息。
+ * 
  *
  * <h3>错误分类（答辩要点）</h3>
- * <ul>
- *   <li><b>类型系统</b>：{@link #WRONG_COMPARISON_TYPE}、{@link #UNSUPPORTED_VALUE_TYPE}、
- *       {@link #UNSUPPORTED_EXPRESSION}</li>
- *   <li><b>Catalog / 元数据</b>：{@link #TABLE_ALREADY_EXIST}、{@link #TABLE_DOES_NOT_EXIST}、
- *       {@link #COLUMN_ALREADY_EXIST}、{@link #COLUMN_DOES_NOT_EXIST}、
- *       {@link #UNABLE_LOAD_METADATA}、{@link #UNABLE_SAVE_METADATA}</li>
- *   <li><b>索引</b>：{@link #INDEX_ALREADY_EXIST}、{@link #INDEX_DOES_NOT_EXIST}</li>
- *   <li><b>DML 校验</b>：{@link #INSERT_COLUMN_SIZE_NOT_MATCH} 等 INSERT 相关错误</li>
- *   <li><b>事务</b>：{@link #TRANSACTION_REQUIRED}、{@link #SAVEPOINT_DOES_NOT_EXIST} 等</li>
- *   <li><b>元组访问</b>：{@link #GET_VALUE_FROM_TEMP_TUPLE}（TempTuple 不支持按列名访问）</li>
- * </ul>
+ * 
+ *   类型系统：#WRONG_COMPARISON_TYPE、#UNSUPPORTED_VALUE_TYPE、
+ *       #UNSUPPORTED_EXPRESSION
+ *   Catalog / 元数据：#TABLE_ALREADY_EXIST、#TABLE_DOES_NOT_EXIST、
+ *       #COLUMN_ALREADY_EXIST、#COLUMN_DOES_NOT_EXIST、
+ *       #UNABLE_LOAD_METADATA、#UNABLE_SAVE_METADATA
+ *   索引：#INDEX_ALREADY_EXIST、#INDEX_DOES_NOT_EXIST
+ *   DML 校验：#INSERT_COLUMN_SIZE_NOT_MATCH 等 INSERT 相关错误
+ *   事务：#TRANSACTION_REQUIRED、#SAVEPOINT_DOES_NOT_EXIST 等
+ *   元组访问：#GET_VALUE_FROM_TEMP_TUPLE（TempTuple 不支持按列名访问）
+ * 
  *
  * <h3>工厂方法模式</h3>
- * <p>
- * 每个 {@code static ExceptionTypes XxxError(...)} 方法负责：
- * ① 格式化人类可读的错误描述 → ② {@code SetErrorResult} → ③ 返回枚举常量。
- * 调用方写法：{@code throw new DBException(ExceptionTypes.TableDoesNotExist("emp"));}
- * </p>
- *
- * @see DBException 统一异常包装类
+ * 
+ * 每个 static ExceptionTypes XxxError(...) 方法负责：
+ * ① 格式化人类可读的错误描述 → ② SetErrorResult → ③ 返回枚举常量。
+ * 调用方写法：throw new DBException(ExceptionTypes.TableDoesNotExist("emp"));
+ * 
+ * * 相关：DBException（统一异常包装类）
  */
 public enum ExceptionTypes {
     /** 比较两侧 Value 的 type 不一致。 */

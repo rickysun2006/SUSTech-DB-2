@@ -24,10 +24,10 @@ import edu.sustech.cs307.value.Value;
 import edu.sustech.cs307.value.ValueType;
 
 /**
- * 数据库管理器（DBManager）——整个引擎的<b>门面（Facade）</b>，统一协调各子系统。
+ * 数据库管理器（DBManager）——整个引擎的门面（Facade），统一协调各子系统。
  *
- * <p><b>子系统组成（答辩架构图）：</b></p>
- * <pre>
+ * 子系统组成（答辩架构图）：
+ * 
  *                    DBManager
  *                        │
  *     ┌──────────────────┼──────────────────┐
@@ -41,20 +41,17 @@ import edu.sustech.cs307.value.ValueType;
  *              TransactionManager (Task 4 快照事务)
  *                        │
  *                 IndexManager (B+ 树索引)
- * </pre>
+ * 
  *
- * <p><b>典型调用链：</b></p>
- * <ul>
- *   <li>createTable → MetaManager.createTable + RecordManager.CreateFile</li>
- *   <li>INSERT → RecordFileHandle.InsertRecord + IndexManager.onInsert</li>
- *   <li>BEGIN/COMMIT → TransactionManager → persistRuntimeState / restoreFromSnapshot</li>
- *   <li>closeDBManager → FlushAllPages + dump_disk_manager_meta + saveToJson</li>
- * </ul>
- *
- * @see TransactionManager
- * @see RecordManager
- * @see BufferPool
- * @see DiskManager
+ * 典型调用链：
+ * 
+ *   createTable → MetaManager.createTable + RecordManager.CreateFile
+ *   INSERT → RecordFileHandle.InsertRecord + IndexManager.onInsert
+ *   BEGIN/COMMIT → TransactionManager → persistRuntimeState / restoreFromSnapshot
+ *   closeDBManager → FlushAllPages + dump_disk_manager_meta + saveToJson
+ * 
+ * * 相关：TransactionManager（* @see RecordManager）
+ * 相关：BufferPool（* @see DiskManager）
  */
 public class DBManager {
     /** 表结构、列、索引等逻辑元数据。 */
@@ -157,8 +154,8 @@ public class DBManager {
     /**
      * 创建新表：同时建立逻辑元数据与物理 storage。
      *
-     * <p>流程：MetaManager.createTable → 创建表目录 → 计算 record_size（各列 len 之和）
-     * → RecordManager.CreateFile 初始化 data 文件。</p>
+     * 流程：MetaManager.createTable → 创建表目录 → 计算 record_size（各列 len 之和）
+     * → RecordManager.CreateFile 初始化 data 文件。
      */
     public void createTable(String table_name, ArrayList<ColumnMeta> columns) throws DBException {
         TableMeta tableMeta = new TableMeta(
@@ -251,13 +248,13 @@ public class DBManager {
     /**
      * 从快照目录恢复整库状态（ROLLBACK / ROLLBACK TO SAVEPOINT 的核心）。
      *
-     * <p><b>恢复步骤：</b></p>
-     * <ol>
-     *   <li>bufferPool.clearAllPages() — 丢弃所有内存缓存</li>
-     *   <li>清空 DB 根目录内容</li>
-     *   <li>将 snapshotDir 复制回 DB 根目录</li>
-     *   <li>reload filePages 元数据、meta JSON、重建内存索引</li>
-     * </ol>
+     * 恢复步骤：
+     * 
+     *   bufferPool.clearAllPages() — 丢弃所有内存缓存
+     *   清空 DB 根目录内容
+     *   将 snapshotDir 复制回 DB 根目录
+     *   reload filePages 元数据、meta JSON、重建内存索引
+     * 
      */
     public void restoreFromSnapshot(Path snapshotDir) throws DBException {
         bufferPool.clearAllPages();
@@ -333,8 +330,8 @@ public class DBManager {
     /**
      * 持久化运行时状态——COMMIT 前与创建快照前调用。
      *
-     * <p>刷缓冲池全部页 + dump disk_manager_meta + 保存 meta JSON，
-     * 保证快照/提交时磁盘与内存元数据一致。</p>
+     * 刷缓冲池全部页 + dump disk_manager_meta + 保存 meta JSON，
+     * 保证快照/提交时磁盘与内存元数据一致。
      */
     public void persistRuntimeState() throws DBException {
         this.bufferPool.FlushAllPages("");

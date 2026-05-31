@@ -16,45 +16,43 @@ import edu.sustech.cs307.record.RecordFileHandle;
 import java.util.ArrayList;
 
 /**
- * 顺序全表扫描物理算子（Sequential Scan），Volcano 算子树的<b>叶子节点</b>之一。
- * <p>
- * <b>Volcano 模型中的角色</b>：作为数据源算子，不依赖任何上游子算子；
- * 当父算子（如 {@code FilterOperator}、{@code ProjectOperator}）调用 {@code hasNext()/Next()}
- * 时，本算子从磁盘表文件中逐页、逐槽位读出有效记录，包装为 {@link TableTuple} 向上返回。
- * 采用<b>拉取模型</b>：只有被父算子请求时才读取下一行，不会主动推送数据。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>上游</b>：无（直接访问存储层）；</li>
- *   <li><b>下游</b>：任意一元算子，最常见为 {@code FilterOperator}（WHERE 过滤）或
- *       {@code UpdateOperator}（UPDATE 需遍历全表）；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalTableScanOperator}，由 {@code PhysicalPlanner.handleTableScan} 生成。</li>
- * </ul>
- * </p>
- * <p>
- * <b>执行路径（答辩可逐层讲解）</b>：
- * <pre>
+ * 顺序全表扫描物理算子（Sequential Scan），迭代器 算子树的叶子节点之一。
+ * 
+ * 这个类是干什么的：作为数据源算子，不依赖任何上游子算子；
+ * 当父算子（如 FilterOperator、ProjectOperator）调用 hasNext()/Next()
+ * 时，本算子从磁盘表文件中逐页、逐槽位读出有效记录，包装为 TableTuple 向上返回。
+ * 采用拉取模型：只有被父算子请求时才读取下一行，不会主动推送数据。
+ * 
+ * 
+ * 和其他算子的关系：
+ * 
+ *   上游：无（直接访问存储层）；
+ *   下游：任意有一个输入的算子，最常见为 FilterOperator（WHERE 过滤）或
+ *       UpdateOperator（UPDATE 需遍历全表）；
+ *   逻辑对应：LogicalTableScanOperator，由 PhysicalPlanner.handleTableScan 生成。
+ * 
+ * 
+ * 
+ * 执行路径（答辩可逐层讲解）：
+ * 
  * RecordManager.OpenFile(tableName)     → 打开 CS307-DB/表名/data
  *   → 遍历 pageNum = 1 .. totalPages
  *     → FetchPageHandle(pageNum)        → 经 BufferPool 读页（Task 1）
  *     → 遍历 slotNum，检查 BitMap 槽位是否有效
  *     → GetRecord(RID)                  → 读取定长字节记录
  *     → new TableTuple(...)             → 按 meta_data.json 中的 offset/len 解析列
- * </pre>
- * </p>
- * <p>
- * <b>Task 对应关系</b>：
- * <ul>
- *   <li><b>Task 2 基础（10 分 Q&A）</b>：SeqScan 全表扫描是查询处理的起点，作业要求能详细讲解实现；</li>
- *   <li><b>Task 1</b>：依赖 {@code RecordManager}、{@code BufferPool}、{@code BitMap} 页内槽位管理；</li>
- *   <li><b>Task 2 基础</b>：{@code UpdateOperator} 强制要求子算子为本类，以便获取 {@code RecordFileHandle} 写回。</li>
- * </ul>
- * 本算子<b>只负责递出完整行</b>，不做 WHERE 过滤、不做列投影——这些由上层算子完成。
- * </p>
- *
- * @see TableTuple
- * @see edu.sustech.cs307.record.RecordFileHandle
+ * 
+ * 
+ * 
+ * 对应作业：
+ * 
+ *   Task 2 基础（10 分 Q&A）：SeqScan 全表扫描是查询处理的起点，作业要求能详细讲解实现；
+ *   Task 1：依赖 RecordManager、BufferPool、BitMap 页内槽位管理；
+ *   Task 2 基础：UpdateOperator 强制要求子算子为本类，以便获取 RecordFileHandle 写回。
+ * 
+ * 本算子只负责递出完整行，不做 WHERE 过滤、不做列投影——这些由上层算子完成。
+ * 
+ * * 相关：TableTuple（* @see edu.sustech.cs307.record.RecordFileHandle）
  */
 public class SeqScanOperator implements PhysicalOperator {
 
@@ -98,12 +96,12 @@ public class SeqScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：检查是否还有未扫描的有效记录。
-     * <p>
-     * 从 {@code (currentPageNum, currentSlotNum)} 位置开始，逐页逐槽检查 BitMap；
-     * 找到第一个有效槽位即返回 true，<b>不移动游标</b>（实际读取在 Next 中完成）。
+     * 看还有没有下一行：检查是否还有未扫描的有效记录。
+     * 
+     * 从 (currentPageNum, currentSlotNum) 位置开始，逐页逐槽检查 BitMap；
+     * 找到第一个有效槽位即返回 true，不移动游标（实际读取在 Next 中完成）。
      * 若所有页遍历完毕则返回 false，表示全表扫描结束。
-     * </p>
+     * 
      */
     @Override
     public boolean hasNext() {
@@ -133,11 +131,11 @@ public class SeqScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：打开表文件并初始化页/槽游标。
-     * <p>
+     * 打开算子，开始执行：打开表文件并初始化页/槽游标。
+     * 
      * 通过 RecordManager 打开二进制数据文件，读取 FileHeader 获取总页数和每页槽位数，
      * 将扫描起点设为第 1 页第 0 槽。
-     * </p>
+     * 
      */
     @Override
     public void Begin() throws DBException {
@@ -155,11 +153,11 @@ public class SeqScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：读取下一个有效记录并推进游标。
-     * <p>
-     * 先调用 {@link #hasNext()} 定位有效槽位，再通过 RID 调用 GetRecord 读出行字节；
+     * 移到下一行：读取下一个有效记录并推进游标。
+     * 
+     * 先调用 #hasNext() 定位有效槽位，再通过 RID 调用 GetRecord 读出行字节；
      * 读完后槽位号 +1，若超出当前页则翻页。读页后 Unpin 释放 BufferPool 引用（只读，不标脏）。
-     * </p>
+     * 
      */
     @Override
     public void Next() {
@@ -188,11 +186,11 @@ public class SeqScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：将当前 Record 包装为 TableTuple 返回。
-     * <p>
-     * RID 使用 {@code currentSlotNum - 1}，因为 Next 中已将槽位推进到下一位置。
+     * 取出当前这一行：将当前 Record 包装为 TableTuple 返回。
+     * 
+     * RID 使用 currentSlotNum - 1，因为 Next 中已将槽位推进到下一位置。
      * TableTuple 持有表名、Schema、Record 和 RID，供上层 Filter / Project 按列名取值。
-     * </p>
+     * 
      */
     @Override
     public Tuple Current() {
@@ -203,7 +201,7 @@ public class SeqScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：关闭表文件句柄并重置状态。
+     * 关闭算子，释放资源：关闭表文件句柄并重置状态。
      */
     @Override
     public void Close() {
@@ -228,7 +226,7 @@ public class SeqScanOperator implements PhysicalOperator {
     }
 
     /**
-     * 暴露文件句柄，供 {@link UpdateOperator} 在同一扫描过程中调用 UpdateRecord 写回磁盘。
+     * 暴露文件句柄，供 UpdateOperator 在同一扫描过程中调用 UpdateRecord 写回磁盘。
      *
      * @return 当前打开的 RecordFileHandle，未 Begin 时为 null
      */

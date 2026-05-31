@@ -12,28 +12,28 @@ import java.util.Comparator;
 import java.util.List;
 
 /**
- * 排序（Sort）物理算子，实现 SQL {@code ORDER BY} 子句。
- * <p>
- * <b>Volcano 模型中的角色</b>：一元算子，属于<b>物化算子（Blocking Operator）</b>。
- * 在 {@link #Begin()} 阶段即读尽子算子全部输入、加载到内存列表 {@code sortedTuples}、
- * 按 {@code orderByElements} 排序，之后以迭代器方式逐行输出。Breaks pipeline：
+ * 排序（Sort）物理算子，实现 SQL ORDER BY 子句。
+ * 
+ * 这个类是干什么的：有一个输入的算子，属于需要先把数据都读进内存的算物（Blocking Operator）。
+ * 在 #Begin() 阶段即读尽子算子全部输入、加载到内存列表 sortedTuples、
+ * 按 orderByElements 排序，之后以迭代器方式逐行输出。Breaks pipeline：
  * 父算子在 Begin 之后才能开始 hasNext/Next，且子算子在 Begin 内已被完全消费。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>上游</b>：Aggregate 或 Filter/Join 链（逻辑计划中 Sort 在 Aggregate 之后、Project 之前）；</li>
- *   <li><b>下游</b>：ProjectOperator 或执行引擎；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalSortOperator}，由 {@code PhysicalPlanner.handleSort} 生成。</li>
- * </ul>
- * </p>
- * <p>
- * <b>比较器设计</b>：支持多列排序键；对每列先比较 {@link ValueComparer} 结果，
+ * 
+ * 
+ * 和其他算子的关系：
+ * 
+ *   上游：Aggregate 或 Filter/Join 链（逻辑计划中 Sort 在 Aggregate 之后、Project 之前）；
+ *   下游：ProjectOperator 或执行引擎；
+ *   逻辑对应：LogicalSortOperator，由 PhysicalPlanner.handleSort 生成。
+ * 
+ * 
+ * 
+ * 比较器设计：支持多列排序键；对每列先比较 ValueComparer 结果，
  * 非零则根据 ASC/DESC 决定正序或取反；所有键相等则两行相等。
- * </p>
- * <p>
- * <b>Task 对应关系</b>：<b>Task 2 进阶</b> — ORDER BY 排序，依赖 {@code ValueComparer} 跨类型比较。
- * </p>
+ * 
+ * 
+ * 对应作业：Task 2 进阶 — ORDER BY 排序，依赖 ValueComparer 跨类型比较。
+ * 
  */
 public class SortOperator implements PhysicalOperator {
 
@@ -62,11 +62,11 @@ public class SortOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：递归 Begin 子算子，物化全部输入并排序。
-     * <p>
+     * 打开算子，开始执行：递归 Begin 子算子，物化全部输入并排序。
+     * 
      * 本算子的主要工作在 Begin 完成，而非 lazy 的 hasNext/Next——
      * 这是 Sort 作为 Blocking Operator 的典型特征。
-     * </p>
+     * 
      */
     @Override
     public void Begin() throws DBException {
@@ -87,7 +87,7 @@ public class SortOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：判断排序结果列表是否还有未输出行。
+     * 看还有没有下一行：判断排序结果列表是否还有未输出行。
      */
     @Override
     public boolean hasNext() {
@@ -98,7 +98,7 @@ public class SortOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：从 sortedTuples 取下一行。
+     * 移到下一行：从 sortedTuples 取下一行。
      */
     @Override
     public void Next() {
@@ -111,7 +111,7 @@ public class SortOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：返回当前排序后的元组。
+     * 取出当前这一行：返回当前排序后的元组。
      */
     @Override
     public Tuple Current() {
@@ -119,7 +119,7 @@ public class SortOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：关闭子算子并清空物化缓存。
+     * 关闭算子，释放资源：关闭子算子并清空物化缓存。
      */
     @Override
     public void Close() {

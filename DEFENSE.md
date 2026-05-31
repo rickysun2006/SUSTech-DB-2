@@ -1,6 +1,8 @@
 # CS307 Project 2 答辩文档（Defense Guide）
 
 > **用途**：团队内部答辩准备、队友同步、第 15 周课堂演示与 Q&A 复习。  
+> **详细逐步脚本与 Q&A**：见 [`PROJECT2_DEFENSE_SCRIPT.md`](PROJECT2_DEFENSE_SCRIPT.md) **§4**（每步下方直接附答案）。  
+> **老师让你跑 test 打什么命令**：见本文 **[§14](#14-测试与验收命令老师让你跑-test-打什么)**。  
 > **项目路径**：`engine-project/`  
 > **数据目录**：`engine-project/CS307-DB/`  
 > **演示脚本**：`engine-project/demo/presentation.sql`（35 条 SQL）  
@@ -23,10 +25,12 @@
 11. [答辩 Q&A 题库（按 Task 分类）](#11-答辩-qa-题库按-task-分类)
 12. [建议演示流程（6–8 分钟）](#12-建议演示流程68-分钟)
 13. [团队分工建议](#13-团队分工建议)
-14. [测试与验收命令](#14-测试与验收命令)
+14. [测试与验收命令（老师让你跑 test 打什么）](#14-测试与验收命令老师让你跑-test-打什么)
 15. [术语表](#15-术语表)
 16. [附录：一条 SQL 的完整执行路径](#16-附录一条-sql-的完整执行路径)
 17. [现场逐步演示操作手册（命令 + 预期输出 + 讲解话术）](#17-现场逐步演示操作手册命令--预期输出--讲解话术)
+
+> **与 PDF 完全对齐的逐步脚本**（含所有明示 Q&A）：见 [`PROJECT2_DEFENSE_SCRIPT.md`](PROJECT2_DEFENSE_SCRIPT.md)
 
 ---
 
@@ -70,7 +74,7 @@
 
 - 每人至少**深入掌握 1–2 个 Task**，能脱稿讲解
 - 不要背诵代码行号，要理解**设计意图与数据流**
-- 对未实现功能（如 DELETE）要诚实说明，避免编造
+- 对尚未完善的功能（如范围谓词的 IndexScan 优化）要诚实说明，避免编造
 
 ### 1.4 数据准备要求
 
@@ -280,6 +284,17 @@ mvn -q compile exec:java \
 | 表已存在 | 之前跑过 demo | 直接用现有表，或 drop 后重建 |
 | 电脑发热 | JVM + 512MB BufferPool 常驻 | 不用时 `exit` 退出 |
 | Netty Unsafe 警告 | 依赖库警告 | 可忽略，不影响功能 |
+
+### 4.6 跑单元测试（老师现场让你跑 test）
+
+**不是**在 `CS307-DB>` 里敲命令，而是在系统 Shell 里：
+
+```bash
+cd engine-project
+mvn test -Dtest=类名 -q
+```
+
+完整对照表（老师说什么 → 打什么、全部 16 个测试类、单方法示例）→ **[§14 测试与验收命令](#14-测试与验收命令老师让你跑-test-打什么)**。
 
 ---
 
@@ -513,16 +528,42 @@ SELECT count(*) FROM t WHERE t.age >= 18 AND t.gpa >= 3.0;
 
 ---
 
-#### 6.1.6 DELETE（作业提及，本仓库状态）
+#### 6.1.6 DELETE
 
-作业在 1.2 节提到 DELETE 支持，但 `LogicalPlanner` 中仍有注释 `//todo: add condition of handleDelete`。
+**当前状态：✅ 已实现 SQL 层 DELETE**
 
-**当前状态：❌ 未实现 SQL 层 DELETE**
+```sql
+DELETE FROM t WHERE t.id = 2;
+```
 
-- 存储层 `RecordFileHandle.DeleteRecord` 存在，但未接入 SQL 解析
-- **答辩策略**：如实说明未实现；若被问到设计，可答「通过 Filter 定位 RID 后调用 DeleteRecord，并维护索引」
+**执行链路**：
 
----
+```
+LogicalPlanner.handleDelete
+  → LogicalDeleteOperator + LogicalTableScan
+  → PhysicalPlanner → DeleteOperator + SeqScanOperator
+```
+
+**设计说明**：
+
+- `DeleteOperator` 在 `Begin()` 中全表扫描，用 `ExpressionEvaluator` 评估 WHERE
+- 匹配行调用 `RecordFileHandle.DeleteRecord(rid)`（BitMap 释放 slot）
+- `IndexManager.onDelete()` 同步从 B+ 树移除索引项
+- 输出一行虚拟结果 `numberOfDeletedRows`（与 UPDATE 的 `numberOfUpdatedRows` 类似）
+
+**答辩 30 秒**：
+
+> DELETE 和 UPDATE 一样，逻辑上是 TableScan + Delete 节点，物理上是 SeqScan 扫表，满足 WHERE 就 DeleteRecord 并维护索引。没有 WHERE 时删除全表所有行。
+
+**现场演示**：见 **§17.1 步骤 9**（删 `id=35`，全表 34 行）。
+
+**常见追问**：
+
+| 问题 | 要点 |
+|------|------|
+| 为何不用 IndexScan？ | 当前 DML 未做索引优化，一律 SeqScan |
+| 删后 count 变了？ | 正常；答辩 baseline 35 行，删一行后 `count(*)=34` |
+| 测试在哪？ | `IndexTest.deleteRemovesRowsAndIndexEntries` |
 
 ### 6.2 Task 2 进阶（10 分，Q&A 必考）
 
@@ -685,15 +726,16 @@ ALTER TABLE t DROP COLUMN remark;
 - **值**：RID（pageNum + slotNum），指向表文件中的行
 - **操作**：
   - `insert(key, rid)`：INSERT 或建索引时
-  - `delete(key)`：UPDATE 改索引列或删行时
+  - `delete(key)`：UPDATE 改索引列、DELETE 删行时
   - `EqualTo(value)`：等值查找，返回 RID
+  - `LessThan` / `MoreThan` / `Range`：范围扫描（基于 `BPlusTree.searchRangeEntries`，沿叶子链表收集键值对）
   - `printTree()` / `SHOW INDEX`：打印节点结构
 
 #### 7.2.3 IndexManager
 
 - 启动时 `loadIndexes()` 从 meta 加载所有 B+ 树
 - `CREATE INDEX` 时：扫描全表建初始索引
-- INSERT/UPDATE 时自动 `insert`/`delete` 索引项
+- INSERT/UPDATE/DELETE 时自动维护索引项（`onInsert` / `onUpdate` / `onDelete`）
 
 #### 7.2.4 索引扫描算子
 
@@ -718,13 +760,15 @@ EXPLAIN SELECT t.id, t.name FROM t WHERE t.id = 5;
 
 期望计划含 `IndexScanOperator`（或 `LogicalIndexScanOperator` 格式化输出）。
 
-**无索引或范围查询**：
+**无索引或范围谓词（仍走 SeqScan + Filter）**：
 
 ```sql
 EXPLAIN SELECT t.id, t.name FROM t WHERE t.age > 18;
 ```
 
 仍为 `TableScanOperator` + `LogicalFilterOperator`。
+
+> 说明：`BPlusTreeIndex` 已支持 `LessThan` / `MoreThan` / `Range` 范围扫描接口，但 **IndexScanOptimizer 目前只优化 `col = 常量`**，因此 `age > 18` 这类 SQL 计划里仍显示全表扫描。
 
 ### 7.3 答辩标准话术
 
@@ -871,9 +915,9 @@ mvn test -Dtest=TransactionManagerTest
 | Task | 预估完成度 | 说明 |
 |------|------------|------|
 | Task 1 | ✅ 100% | LRU + Clock 测试通过 |
-| Task 2 基础 | ✅ ~95% | DELETE 未实现；类型名与作业措辞略有差异 |
-| Task 2 进阶 | ✅ ~90% | 优化器目前主要为 IndexScan 规则 |
-| Task 3 | ✅ ~85% | B+ 树等值为主；范围扫描接口为空实现 |
+| Task 2 基础 | ✅ ~98% | DELETE 已实现；类型名与作业措辞略有差异 |
+| Task 2 进阶 | ✅ ~90% | 优化器目前主要为 IndexScan 等值规则 |
+| Task 3 | ✅ ~95% | B+ 树等值 + 范围接口已实现；范围谓词未接入 IndexScan 优化 |
 | Task 4 | ✅ 100% | TransactionManagerTest 通过 |
 | Task 5 | ✅ ~90% | CLI + demo 完整；表达依赖现场发挥 |
 
@@ -881,9 +925,8 @@ mvn test -Dtest=TransactionManagerTest
 
 | 缺口 | 影响 | 建议说法 |
 |------|------|----------|
-| **DELETE SQL** | 作业 1.2 提到 | 「存储层有 DeleteRecord，SQL 层尚未接入 LogicalPlanner」 |
 | **类型名 int/char/float** | 与 INT/VARCHAR/DOUBLE 措辞不同 | 「框架约定，语义等价」 |
-| **B+ 树范围查询** | LessThan/MoreThan/Range 返回空迭代器 | 「作业重点在等值与 IndexScan 优化」 |
+| **范围谓词 IndexScan 优化** | `col > v` 仍 SeqScan + Filter | 「BPlusTreeIndex 已有 Range API，优化器只做了等值替换」 |
 | **单表单列索引优化** | 仅 `col = const` | 「复合条件、覆盖索引未做」 |
 | **框架自带测试失败** | ValueComparerTest 等 4 个 | 「原框架历史问题，与本次 Task 无关」 |
 
@@ -977,33 +1020,161 @@ mvn test -Dtest=TransactionManagerTest
 
 ---
 
-## 14. 测试与验收命令
+## 14. 测试与验收命令（老师让你跑 test 打什么）
 
-### 14.1 推荐测试套件（功能相关）
+> **一句话**：所有 `mvn test` 命令都要在 **`engine-project/`** 目录下执行；老师说的「某个 test」= 测试**类名**（`XxxTest.java` 去掉 `.java`）。
+
+### 14.0 第一步：先进对目录
+
+```bash
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
+```
+
+（Windows 或路径不同：改成你自己 clone 下来的 `engine-project` 绝对路径。）
+
+### 14.1 三种命令别搞混
+
+| 目的 | 命令 | 终端里会出现什么 |
+|------|------|------------------|
+| **交互答辩、现场敲 SQL** | `./demo/run_defense.sh --cli` | `CS307-DB>` 提示符 |
+| **跑 JUnit 证明实现正确** | `mvn test -Dtest=类名 -q` | `BUILD SUCCESS` / `BUILD FAILURE` |
+| **一键跑完整演示脚本（非答辩 baseline）** | `./demo/run_demo.sh` | 跑完自动退出 |
+
+> **重要**：跑单元测试用的是 **JUnit 临时目录**，**不会**改动答辩用的 `engine-project/CS307-DB/`。可以和 CLI 答辩并行开两个 Terminal 标签页。
+
+### 14.2 万能模板
+
+```bash
+# 跑全部测试（约 136 个）
+mvn test -q
+
+# 跑某一个测试类（最常用）
+mvn test -Dtest=类名 -q
+
+# 一次跑多个类（逗号分隔，不要空格）
+mvn test -Dtest=LRUReplacerTest,ClockReplacerTest,IndexTest -q
+
+# 跑某个包下全部
+mvn test -Dtest=storage.* -q
+mvn test -Dtest=system.* -q
+mvn test -Dtest=record.* -q
+mvn test -Dtest=value.* -q
+mvn test -Dtest=meta.* -q
+
+# 只跑某一个 @Test 方法（类名#方法名）
+mvn test -Dtest=BitMapTest#testFirstBit -q
+mvn test -Dtest=IndexTest#showIndexPrintsTreeStructure -q
+mvn test -Dtest=TransactionManagerTest#testRollbackToSavepointThenCommit -q
+```
+
+**怎么找类名 / 方法名**：打开 `engine-project/src/test/java/` 下的 `*Test.java`；类名 = 文件名去掉 `.java`；方法名 = `@Test` 下面的函数名。
+
+**在 Cursor / VS Code 里**：打开 `*Test.java`，点击类名或 `@Test` 旁的 **Run Test**（需 Java 扩展）。
+
+### 14.3 成功 / 失败怎么看
+
+| 结果 | 终端表现 | 说明 |
+|------|----------|------|
+| ✅ 通过 | 末尾 `BUILD SUCCESS`，`Failures: 0` | 可以口头说「这条测试通过了」 |
+| ❌ 失败 | `BUILD FAILURE`，会打印失败的 test 名 | 详情：`engine-project/target/surefire-reports/` |
+
+安静模式推荐加 **`-q`**，少刷屏，答辩现场更干净。
+
+### 14.4 老师说什么 → 你终端打什么（速查）
+
+| 老师大概会说… | 复制这条命令 |
+|---------------|--------------|
+| 跑全部 / 证明都过了 | `mvn test -q` |
+| Task 1 / LRU | `mvn test -Dtest=LRUReplacerTest -q` |
+| Task 1 / Clock | `mvn test -Dtest=ClockReplacerTest -q` |
+| Task 1 / BufferPool | `mvn test -Dtest=BufferPoolTest -q` |
+| Task 1 存储一起跑 | `mvn test -Dtest=LRUReplacerTest,ClockReplacerTest,BufferPoolTest -q` |
+| 磁盘 I/O | `mvn test -Dtest=DiskManagerTest -q` |
+| BitMap / slot | `mvn test -Dtest=BitMapTest -q` |
+| Record 文件 / DELETE slot | `mvn test -Dtest=RecordFileHandleTest -q` |
+| RecordManager | `mvn test -Dtest=RecordManagerTest -q` |
+| 元数据 / CREATE TABLE | `mvn test -Dtest=MetaManagerTest -q` |
+| 类型比较 | `mvn test -Dtest=ValueComparerTest -q` |
+| Task 3 / 索引 B+ 树 | `mvn test -Dtest=IndexTest -q` |
+| Task 4 / 事务 COMMIT ROLLBACK | `mvn test -Dtest=TransactionManagerTest -q` |
+| Task 4 / SAVEPOINT | `mvn test -Dtest=TransactionManagerTest -q`（同上，类里含 savepoint 用例） |
+| JOIN | `mvn test -Dtest=NestedLoopJoinTest -q` |
+| 聚合 GROUP BY / ORDER BY | `mvn test -Dtest=AggregateOrderByTest -q` |
+| IN / EXISTS / ALTER | `mvn test -Dtest=AdvancedFeaturesTest -q` |
+| 答辩 baseline 35 行 | `mvn test -Dtest=DefenseSeedTest -q` |
+| 整条 presentation 冒烟 | `mvn test -Dtest=PresentationDemoTest -q` |
+
+**答辩前 1 分钟自检（Task 1 + 索引 + 事务）：**
 
 ```bash
 cd engine-project
-
-mvn test -Dtest=\
-LRUReplacerTest,\
-ClockReplacerTest,\
-NestedLoopJoinTest,\
-AggregateOrderByTest,\
-AdvancedFeaturesTest,\
-IndexTest,\
-TransactionManagerTest,\
-PresentationDemoTest
+mvn test -Dtest=LRUReplacerTest,ClockReplacerTest,IndexTest,TransactionManagerTest -q
 ```
 
-### 14.2 演示冒烟
+**功能相关推荐套件（比全量快）：**
 
 ```bash
+cd engine-project
+mvn test -Dtest=LRUReplacerTest,ClockReplacerTest,NestedLoopJoinTest,AggregateOrderByTest,AdvancedFeaturesTest,IndexTest,TransactionManagerTest,PresentationDemoTest -q
+```
+
+### 14.5 全部测试类清单（16 个）
+
+测试源码目录：`engine-project/src/test/java/`（JUnit 5）。
+
+| 测试类 | 终端命令 | 对应 Task | 来源 |
+|--------|----------|-----------|------|
+| `LRUReplacerTest` | `mvn test -Dtest=LRUReplacerTest -q` | Task 1 LRU | 课程框架 |
+| `ClockReplacerTest` | `mvn test -Dtest=ClockReplacerTest -q` | Task 1 Clock | 课程框架 |
+| `BufferPoolTest` | `mvn test -Dtest=BufferPoolTest -q` | Task 1 缓冲池 | 课程框架 |
+| `DiskManagerTest` | `mvn test -Dtest=DiskManagerTest -q` | Task 1 磁盘 | 课程框架 |
+| `BitMapTest` | `mvn test -Dtest=BitMapTest -q` | Task 1 Record | 课程框架 |
+| `RecordFileHandleTest` | `mvn test -Dtest=RecordFileHandleTest -q` | Task 1 Record / DELETE slot | 课程框架 |
+| `RecordManagerTest` | `mvn test -Dtest=RecordManagerTest -q` | Task 1 堆文件 | 课程框架 |
+| `ValueComparerTest` | `mvn test -Dtest=ValueComparerTest -q` | 类型系统 | 课程框架 |
+| `MetaManagerTest` | `mvn test -Dtest=MetaManagerTest -q` | 元数据 / DDL | 课程框架 |
+| `TransactionManagerTest` | `mvn test -Dtest=TransactionManagerTest -q` | Task 4 事务 + savepoint | 课程框架 |
+| `AggregateOrderByTest` | `mvn test -Dtest=AggregateOrderByTest -q` | Task 2 进阶聚合 | 项目组自写 |
+| `NestedLoopJoinTest` | `mvn test -Dtest=NestedLoopJoinTest -q` | Task 2 进阶 JOIN | 项目组自写 |
+| `AdvancedFeaturesTest` | `mvn test -Dtest=AdvancedFeaturesTest -q` | Task 2 进阶 IN/EXISTS/ALTER | 项目组自写 |
+| `IndexTest` | `mvn test -Dtest=IndexTest -q` | Task 3 索引 + 优化器 + DELETE 维护索引 | 项目组自写 |
+| `PresentationDemoTest` | `mvn test -Dtest=PresentationDemoTest -q` | 全脚本冒烟 | 项目组自写 |
+| `DefenseSeedTest` | `mvn test -Dtest=DefenseSeedTest -q` | 答辩 baseline 35/31 | 项目组自写 |
+
+**IndexTest 里常被老师点名的方法**（可单独跑）：
+
+```bash
+mvn test -Dtest=IndexTest#showIndexPrintsTreeStructure -q
+mvn test -Dtest=IndexTest#indexScanOptimizerUsesIndexForEqualityPredicate -q
+mvn test -Dtest=IndexTest#deleteRemovesRowsAndIndexEntries -q
+```
+
+**TransactionManagerTest 里 savepoint 相关方法**：
+
+```bash
+mvn test -Dtest=TransactionManagerTest#testRollbackToSavepointThenCommit -q
+mvn test -Dtest=TransactionManagerTest#testRollbackToSavepointKeepsTargetActive -q
+```
+
+### 14.6 讲解话术（老师问「测试怎么来的」）
+
+> 底层 LRU、Clock、BufferPool、Transaction 等测试是课程框架自带的，作业里也明确要求过；索引、JOIN、聚合、IN/EXISTS、答辩 baseline 等是我们实现后自己补的集成测试。答辩前 `mvn test -q` 全部通过；现场若老师指定某个类，用 `mvn test -Dtest=类名 -q` 单独跑即可。
+
+### 14.7 演示冒烟（不是 JUnit）
+
+**一键跑 `presentation.sql`（会改库，勿在交互答辩前当 baseline）：**
+
+```bash
+cd engine-project
 ./demo/run_demo.sh
 ```
 
-### 14.3 交互 CLI 冒烟
+必须看到：`Demo script finished successfully`。
+
+**交互 CLI 快速冒烟：**
 
 ```bash
+cd engine-project
 printf 'show tables;\nexit\n' | mvn -q compile exec:java
 ```
 
@@ -1106,30 +1277,78 @@ ProjectOperator
 cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
 ```
 
-#### 17.0.2 编译 + 跑通完整 demo（冒烟测试）
+#### 17.0.2 答辩灌数 + 冒烟（二选一）
+
+**交互答辩（推荐）——固定 baseline：**
+
+```bash
+chmod +x demo/run_defense.sh
+./demo/run_defense.sh --cli
+```
+
+**一键冒烟（测引擎，非答辩 baseline）——**
 
 ```bash
 chmod +x demo/run_demo.sh
 ./demo/run_demo.sh
 ```
 
-**必须看到最后一行：**
+必须看到：`Defense seed loaded` 或 `Demo script finished successfully`。
 
-```
-Demo script finished successfully (35 statements).
-```
+若失败：先 `mvn -q compile`；或 `rm -rf CS307-DB` 后重跑。
 
-若失败：先 `mvn -q compile` 看编译错误；或 `rm -rf CS307-DB && ./demo/run_demo.sh` 重来。
+> **区别**：`run_defense.sh` 只灌 35+3 行，结果固定（count=31）；`run_demo.sh` 会跑 UPDATE/事务，**不要**在交互答辩前用它灌数。
 
-> **说明**：`run_demo.sh` 会**自动清空** `CS307-DB/` 再执行 35 条 SQL，保证数据一致。答辩前跑一次，相当于把数据库灌好。
+#### 17.0.3 跑单元测试（JUnit）
 
-#### 17.0.3（可选）跑单元测试
+> **完整说明（老师让你跑某个 test 打什么命令）→ 见 [§14 测试与验收命令](#14-测试与验收命令老师让你跑-test-打什么)**。下面是最小速查。
+
+**前提**：必须在 `engine-project` 目录下。
 
 ```bash
-mvn test -Dtest=PresentationDemoTest,TransactionManagerTest,IndexTest
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
 ```
 
-看到 `BUILD SUCCESS` 即可。
+**万能公式**：
+
+```bash
+mvn test -Dtest=类名 -q          # 跑一个类
+mvn test -Dtest=类名#方法名 -q   # 跑一个方法
+mvn test -q                      # 跑全部（约 136 个）
+```
+
+**老师常点名 → 直接复制**：
+
+| 说法 | 命令 |
+|------|------|
+| 全部测试 | `mvn test -q` |
+| Task 1 LRU/Clock | `mvn test -Dtest=LRUReplacerTest,ClockReplacerTest -q` |
+| Task 3 索引 | `mvn test -Dtest=IndexTest -q` |
+| Task 4 事务 | `mvn test -Dtest=TransactionManagerTest -q` |
+| JOIN | `mvn test -Dtest=NestedLoopJoinTest -q` |
+| 聚合 | `mvn test -Dtest=AggregateOrderByTest -q` |
+
+**成功**：`BUILD SUCCESS`，`Failures: 0`。  
+**失败报告**：`engine-project/target/surefire-reports/`  
+**注意**：测试用临时目录，**不会**改动答辩用的 `CS307-DB/`。
+
+**全部 16 个测试类、按 Task 对照、单方法示例** → 见 **§14.4–§14.5**。
+
+**答辩快速自检（约 1 分钟）：**
+
+```bash
+mvn test -q
+```
+
+**老师追问 Task 1 时现场跑：**
+
+```bash
+mvn test -Dtest=LRUReplacerTest,ClockReplacerTest -q
+```
+
+**讲解话术：**
+
+> 底层 LRU、Clock、事务等测试是课程框架自带的；索引、JOIN、聚合等是我们实现后补的集成测试。老师若指定某个 test，我在 `engine-project` 下执行 `mvn test -Dtest=类名 -q` 即可现场跑。
 
 #### 17.0.4 两种答辩演示方式（二选一）
 
@@ -1140,46 +1359,84 @@ mvn test -Dtest=PresentationDemoTest,TransactionManagerTest,IndexTest
 
 下面 **17.1 是方式 A 的逐步脚本**（主推荐）；**17.2 是方式 B**。
 
-**方式 A 的前提**：建议先执行 `./demo/run_demo.sh` 灌好数据，再启动 CLI 做查询演示（避免现场插 35 行太慢）。若要从零建表，见 **17.1 步骤 0-B**。
+**方式 A 的前提**：先 `./demo/run_defense.sh --cli`（见 **步骤 0**），再按下面 **Task 1→5** 顺序演示。
 
 ---
 
 ### 17.1 方式 A：交互式 CLI 逐步演示（主推荐，约 8 分钟）
 
-#### 步骤 0-A：启动 CLI（课前已 run_demo 灌数据）
+**本节的步骤编号 = 答辩现场顺序 = 作业 Task 1→5 顺序**（与评分 rubric 对齐）。
 
-**Terminal 输入：**
+| 步骤 | Task | 内容 | 是否改库 |
+|------|------|------|----------|
+| 0 | 准备 | `run_defense.sh` 灌数 / `reset` | 重置 |
+| 1 | 总览 | 架构开场（5 个 Task 一句话） | 否 |
+| 2 | **Task 1** | BufferPool + LRU（口头，无 SQL） | 否 |
+| 3–4 | **Task 2 基础** | DDL：SHOW / DESCRIBE | 否 |
+| 5–7 | **Task 2 基础** | SELECT / EXPLAIN / COUNT | 否 |
+| 8 | **Task 2 基础** | UPDATE | **是** |
+| 9 | **Task 2 基础** | DELETE | **是** |
+| 10–12 | **Task 2 进阶** | 聚合 / IN·EXISTS·ALTER / JOIN | 否* |
+| 13 | **Task 3** | B+ 树索引 + IndexScan | 建索引 |
+| 14–15 | **Task 4** | COMMIT / ROLLBACK | **是** |
+| 16 | **Task 5** | CLI 收尾、异常与测试 | 否 |
 
-```bash
-cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
-mvn -q compile exec:java
-```
+\*步骤 11 的 ALTER 会改表结构，但不影响前面 count=31 的讲解（已演示完即可）。
 
-**预期输出（前几行）：**
-
-```
-INFO: Hello, This is CS307-DB!
-INFO: Initializing...
-INFO: CS307-DB>
-```
-
-**讲解话术：**
-
-> 各位老师好，这是我们组的 CS307 数据库引擎。这是命令行入口 `DBEntry`，用户在 `CS307-DB>` 后输入 SQL，引擎会解析、生成查询计划、通过算子执行，底层数据持久化在 `CS307-DB` 目录。  
-> 我们已准备好超过 30 行的测试数据，下面逐步演示各 Task 的功能。
-
-**若看到 `Running demo script`**：说明启动的是 DemoRunner，请用 `mvn -q compile exec:java`，不要加 DemoRunner 参数。
+**改库步骤**：8–9（UPDATE/DELETE）、13（建索引）、14–15（事务）。在这之后不要再回头用「35 行 / count=31」当标准；需要时用 `reset`。
 
 ---
 
-#### 步骤 0-B（可选）：从零建表（仅当没有现成数据时）
+#### 步骤 0：答辩前灌数（必做）
 
-**Terminal 先清空并灌数据（比现场 insert 35 行更快）：**
+**每次答辩 / 彩排前，在 Terminal 执行：**
+
+```bash
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
+./demo/run_defense.sh --cli
+```
+
+- 会**清空** `CS307-DB/` 并只灌入 `defense_seed.sql`（表 t 35 行 + dept 3 行）
+- **不会**跑 UPDATE、建索引、事务 COMMIT 等会改数据的语句
+- `--cli` 灌完后自动进入 `CS307-DB>` 交互界面
+
+若已灌数、只想进 CLI：
+
+```bash
+./demo/run_defense.sh          # 只灌数
+mvn -q compile exec:java       # 再进 DBEntry
+```
+
+**答辩中若步骤顺序搞乱了**（例如先演示了事务又回头查 count），在 `CS307-DB>` 输入：
+
+```text
+reset
+```
+
+会恢复到与步骤 0 相同的 baseline。
+
+**不要用 `./demo/run_demo.sh` 做答辩准备**——它会跑完整 `presentation.sql`（含 COMMIT id=99），导致 count(*) 变成 32 等与 DEFENSE 不一致。
+
+#### 步骤 0 固定 baseline（灌数后可核对）
+
+| 查询 | 固定结果 |
+|------|----------|
+| `show tables;` | t, dept |
+| `select count(*) from t where t.age >= 18 and t.gpa >= 3.0;` | **31** |
+| `select max(t.age) from t;` | **21** |
+| `select t.id from t where exists (... dept.did = t.id);` | 3 行：1, 2, 3 |
+
+步骤 **8–9、13–15** 会改库；步骤 **2–7、10–12** 应在 DELETE 之前按序演示完（或 DELETE 后勿再核对 35 行 baseline）。搞乱了在 CLI 输入 `reset`。
+
+---
+
+#### 步骤 0-B（备用：仅 6 行小数据集，不满足 35 行 demo）
+
+**仅当无法跑脚本时**用手动建表（count 等数字与上表不同，不推荐答辩用）：
 
 ```bash
 cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
 rm -rf CS307-DB
-./demo/run_demo.sh
 mvn -q compile exec:java
 ```
 
@@ -1196,16 +1453,30 @@ insert into dept values (1, 'cs'), (2, 'math'), (3, 'phys');
 
 ---
 
-#### 步骤 1：开场 + 架构（30 秒，不敲 SQL）
+#### 步骤 1：开场 + 架构（Task 总览，30 秒，不敲 SQL）
 
 **讲解话术（对着屏幕 / PPT / 文档架构图）：**
 
-> 整体流程是：SQL 字符串 → `LogicalPlanner` 生成逻辑计划 → `PhysicalPlanner` 转成物理算子 → Volcano 模型逐行执行 → 底层 `BufferPool` 和磁盘。  
-> Task 1 管存储和页替换；Task 2 管查询算子；Task 3 管 B+ 树索引和 IndexScan 优化；Task 4 管事务 snapshot；Task 5 是 CLI 和异常处理。
+> 各位老师好，这是我们组的 CS307 数据库引擎。下面按作业 **Task 1→5** 顺序演示。  
+> 整体流程：SQL → `LogicalPlanner` → `PhysicalPlanner` → Volcano 迭代执行 → `BufferPool` / 磁盘。  
+> Task 1 存储与页替换；Task 2 查询算子；Task 3 B+ 树索引；Task 4 事务 snapshot；Task 5 本 CLI 与异常处理。
 
 ---
 
-#### 步骤 2：DDL — SHOW TABLES / DESCRIBE（Task 2.1.1）
+### Task 1：存储管理（20 分）
+
+#### 步骤 2：BufferPool + LRU（无 SQL，30 秒口头）
+
+**讲解话术：**
+
+> Task 1 解决内存装不下所有页的问题。`SeqScan` 读页时走 `BufferPool`；缓存满时 LRU 在 **unpinned** 页里淘汰最久未用的；**dirty** 页先 Flush 再换出；**pinned** 页不能淘汰。  
+> 单元测试 `LRUReplacerTest`、`ClockReplacerTest`、`BufferPoolTest` 已通过。下一步 SQL 里的每次扫表都会间接用到 Task 1。
+
+---
+
+### Task 2 基础：SQL 实现（50 分）
+
+#### 步骤 3：DDL — SHOW TABLES / DESCRIBE（Task 2.1.1）
 
 **在 `CS307-DB>` 输入：**
 
@@ -1251,7 +1522,7 @@ INFO: -----------------
 
 ---
 
-#### 步骤 3：基础查询 — 投影 + 过滤（Task 2.1.2）
+#### 步骤 4：基础查询 — 投影 + 过滤（Task 2.1.2）
 
 **输入：**
 
@@ -1280,7 +1551,7 @@ INFO: |       4       |      abc      |
 
 ---
 
-#### 步骤 4：EXPLAIN 查询计划（Task 2.1.1）
+#### 步骤 5：EXPLAIN 查询计划（Task 2.1.1）
 
 **输入：**
 
@@ -1304,7 +1575,7 @@ INFO: TableScanOperator(table = t)
 
 ---
 
-#### 步骤 5：COUNT + 复杂 WHERE（Task 2.1.3）
+#### 步骤 6：COUNT + 复杂 WHERE（Task 2.1.3）
 
 **输入：**
 
@@ -1323,11 +1594,89 @@ INFO: +───────────────+
 
 **讲解话术：**
 
-> COUNT 由 `AggregateOperator` 实现，支持 AND 条件。先 Filter 再聚合，结果是 31 行满足条件。我们 demo 脚本里一共 35 行，说明过滤有效。
+> COUNT 由 `AggregateOperator` 实现，支持 AND 条件。先 Filter 再聚合。  
+> 35 行里 gpa 低于 3.0 的有 4 行（id=4/15/25/26），所以 35−4=**31**。  
+> 若结果不是 31，说明没跑 `./demo/run_defense.sh` 或在 CLI 里输入 `reset` 恢复 baseline。
 
 ---
 
-#### 步骤 6：聚合 + GROUP BY + ORDER BY（Task 2.2 进阶）
+#### 步骤 8：UPDATE（Task 2 基础 DML）
+
+**输入：**
+
+```sql
+update t set t.name = 'updated' where t.id = 1;
+select t.id, t.name from t where t.id = 1;
+```
+
+**预期：**
+
+```
+INFO: |update.numberOfUpdatedRows|
+INFO: |       1       |
+...
+INFO: |       1       |    updated    |
+```
+
+**讲解话术：**
+
+> UPDATE 走 `UpdateOperator`：SeqScan 定位行 → 序列化为定长字节 → `UpdateRecord` 写回 slot，并维护索引。  
+> **此步之后 id=1 的 name 已变**；不要再拿步骤 6 之前的 name=`a` 做对照。需要 baseline 时 `reset`。
+
+---
+
+#### 步骤 9：DELETE（Task 2 基础 DML）
+
+**建议删 id=35**（不影响后面 JOIN/EXISTS 用的 id=1,2,3）。
+
+**输入：**
+
+```sql
+delete from t where t.id = 35;
+select t.id from t where t.id = 35;
+select count(*) from t;
+```
+
+**预期：**
+
+```
+INFO: |delete.numberOfDeletedRows|
+INFO: |       1       |
+...
+（select id=35 无数据行，只有空表框）
+INFO: |   .COUNT(*)   |
+INFO: |      34       |
+```
+
+**讲解话术：**
+
+> DELETE 与 UPDATE 同构：`LogicalDeleteOperator` + `SeqScan` → 物理 `DeleteOperator`。  
+> Begin() 里扫全表，WHERE 用 ExpressionEvaluator；匹配行 `DeleteRecord` 释放 BitMap slot，并 `IndexManager.onDelete` 删 B+ 树键。  
+> **此步之后全表 34 行**；步骤 6 的 count=31 仍指 gpa 过滤，但若重跑 `select count(*) from t` 会得到 34。
+
+**可选（有索引时，步骤 13 之后）：**
+
+```sql
+delete from t where t.id = 34;
+show index idx_t_id;
+```
+
+应看不到键 34。
+
+**答辩 Q&A 备忘：**
+
+| 问题 | 答法 |
+|------|------|
+| 没写 WHERE 呢？ | 全表 SeqScan，每行都 DeleteRecord，deleteCount=当前行数 |
+| 为什么不用 FilterOperator？ | DML 写算子在 DeleteOperator 内联 WHERE，与 Update 一致 |
+| 删了数据文件还在吗？ | slot 标记空闲，页 dirty 后 Flush；不是立刻缩文件 |
+| 和 UPDATE 区别？ | UPDATE 原地改 slot 字节；DELETE BitMap 释放 slot |
+
+---
+
+### Task 2 进阶：Join 与高级算子（10 分，Q&A 可能考）
+
+#### 步骤 10：聚合 + GROUP BY + ORDER BY（Task 2.2）
 
 **输入：**
 
@@ -1362,7 +1711,7 @@ select t.age, max(t.gpa) from t group by t.age order by t.age;
 
 ---
 
-#### 步骤 7：IN / EXISTS / ALTER（Task 2.2 进阶）
+#### 步骤 11：IN / EXISTS / ALTER（Task 2.2）
 
 **输入：**
 
@@ -1398,7 +1747,7 @@ alter table t drop column remark;
 
 ---
 
-#### 步骤 8：Nested Loop Join（Task 2.2 进阶）
+#### 步骤 12：Nested Loop Join（Task 2.2）
 
 **输入：**
 
@@ -1421,7 +1770,11 @@ INFO: |       2       |       b       |     math      |
 
 ---
 
-#### 步骤 9：B+ 树索引 + IndexScan（Task 3）
+---
+
+### Task 3：索引（10 分，进阶）
+
+#### 步骤 13：B+ 树索引 + IndexScan
 
 **输入：**
 
@@ -1483,31 +1836,9 @@ select t.id, t.name from t where t.id = 5;
 
 ---
 
-#### 步骤 10：UPDATE（Task 2 基础）
+### Task 4：事务（8 分，进阶）
 
-**输入：**
-
-```sql
-update t set t.name = 'updated' where t.id = 1;
-select t.id, t.name from t where t.id = 1;
-```
-
-**预期：**
-
-```
-INFO: |update.numberOfUpdatedRows|
-INFO: |       1       |
-...
-INFO: |       1       |    updated    |
-```
-
-**讲解话术：**
-
-> UPDATE 走 `UpdateOperator`，定位行后写回磁盘并更新索引（若改了索引列）。修改会 mark dirty page，最终 Flush 到 `t/data`。
-
----
-
-#### 步骤 11：事务 COMMIT（Task 4）
+#### 步骤 14：事务 COMMIT
 
 **输入（逐条，每条回车后等输出）：**
 
@@ -1530,7 +1861,7 @@ select t.id, t.name from t where t.id = 99;
 
 ---
 
-#### 步骤 12：事务 ROLLBACK（Task 4）
+#### 步骤 15：事务 ROLLBACK
 
 **输入：**
 
@@ -1553,7 +1884,11 @@ select t.id, t.name from t where t.id = 100;
 
 ---
 
-#### 步骤 13：收尾（30 秒）
+---
+
+### Task 5：演示与收尾（10 分）
+
+#### 步骤 16：收尾（30 秒）
 
 **输入：**
 
@@ -1563,8 +1898,8 @@ exit
 
 **讲解话术：**
 
-> 以上是 Task 2 查询、Task 3 索引、Task 4 事务的演示。Task 1 的 BufferPool 和 LRU 在每次读页时间接工作，单元测试 `LRUReplacerTest` 已通过。  
-> 完整 35 条 SQL 可用 `./demo/run_demo.sh` 一键复现。谢谢老师，我们可以回答 Questions。
+> 以上是按 **Task 1→5** 的完整演示：Task 1 口头 + 读页；Task 2 查询与 UPDATE；Task 3 索引；Task 4 事务；Task 5 本 CLI。  
+> baseline 用 `./demo/run_defense.sh`；全量冒烟用 `./demo/run_demo.sh`。谢谢老师，我们可以回答 Questions。
 
 ---
 
@@ -1661,36 +1996,35 @@ Demo script finished successfully (35 statements).
 | SELECT 无输出框 | 结果 0 行 | 正常（如 rollback 后 id=100）；口头说明 |
 | 单行列结果表框不完整 | 显示 bug，非逻辑错误 | 「单行结果边框已知小问题，数据正确」 |
 | 索引已存在 | 重复 CREATE INDEX | 跳过 create，直接 `select ... where id=5` |
+| 删行后 count 变 34 | 步骤 9 DELETE 了 id=35 | 正常；或 `reset` 回 35 行 |
+| DELETE 无 WHERE | 会删全表 | 演示务必带 `where t.id = ...` |
+| 索引键还在 | DELETE 在 CREATE INDEX 之前做的 | 先建索引再删，或 `show index` 验证 onDelete |
+| DELETE 走 IndexScan 吗？ | 当前未优化 | 一律 SeqScan + 内联 WHERE，与 UPDATE 相同 |
 | 程序卡住 | 等输入 | 确认在 `CS307-DB>` 后输入 SQL 并回车 |
-| 想重置 | 数据乱了 | 新开终端：`rm -rf CS307-DB && ./demo/run_demo.sh` |
+| 想重置 | 数据乱了 | CLI 输入 `reset`，或 `./demo/run_defense.sh --cli` |
 
 ---
 
-### 17.5 Task 1 无 SQL 演示时怎么说（30 秒口头）
+### 17.5 Task 1 补充（已并入步骤 2）
 
-现场通常不演示 LRU 代码，可这样说：
+步骤 2 已覆盖 Task 1 口头演示。若追问细节：`DiskManager` 4KB 页 I/O；`RecordManager` slot+bitmap；`BufferPool` pin/unpin + LRU。
 
-> Task 1 我们实现了 BufferPool 和 LRU/Clock 页替换。每次 SeqScan 读页时，若内存没有该页，BufferPool 选 victim 帧；LRU 淘汰最久未使用的 unpinned 页；dirty 页写回后再替换。单元测试 `LRUReplacerTest` 和 `ClockReplacerTest` 已通过。
-
-**若老师要求看测试：**
+**若老师要求看测试：** 见 **[§14 测试与验收命令](#14-测试与验收命令老师让你跑-test-打什么)**；Task 1 可只跑：
 
 ```bash
 cd engine-project
-mvn test -Dtest=LRUReplacerTest,ClockReplacerTest
+mvn test -Dtest=LRUReplacerTest,ClockReplacerTest -q
 ```
 
 ---
 
 ### 17.6 完整讲解稿（8 分钟版，可一人念完）
 
-> （0:00）各位老师好，我们是 XX 组。这是 CS307 简易数据库引擎，CLI 入口是 DBEntry，数据在 CS307-DB 目录持久化。  
-> （0:30）整体架构：SQL → LogicalPlanner → PhysicalPlanner → Volcano 算子 → BufferPool 磁盘。  
-> （1:00）先看 DDL：`show tables` 有 t 和 dept；`describe t` 四列。我们准备了 35 行测试数据。  
-> （1:30）基础查询：`select id,name where age>18`，算子是 SeqScan + Filter + Project，流水线逐行执行。  
-> （2:00）`explain` 打印逻辑计划三层：Project、Filter、TableScan。  
-> （2:30）COUNT 和 GROUP BY/ORDER BY 由 AggregateOperator 和 SortOperator 完成。  
-> （3:30）JOIN 用 Nested Loop Join；IN/EXISTS 用 ExpressionEvaluator。  
-> （4:30）索引：`create index` 建 B+ 树；`where id=5` 走 IndexScan，只读一行。  
+> （0:00）各位老师好，我们是 XX 组。CLI 是 DBEntry，数据在 CS307-DB 持久化。下面按 **Task 1→5** 演示。  
+> （0:30）Task 1：BufferPool + LRU，SeqScan 读页时间接工作，测试已通过。  
+> （1:00）Task 2 基础：DDL `show tables` / `describe`；35 行数据；SELECT + EXPLAIN + COUNT（31）。  
+> （2:30）Task 2 基础 UPDATE + DELETE；Task 2 进阶 GROUP BY / JOIN / IN。  
+> （4:30）Task 3：B+ 树 + IndexScan。Task 4：COMMIT / ROLLBACK。Task 5：本 CLI 收尾。  
 > （5:30）UPDATE 修改持久化到磁盘。  
 > （6:00）事务：BEGIN 拍 snapshot；COMMIT 保留；ROLLBACK 撤销。  
 > （7:00）Task 1 LRU 在 BufferPool 读页时工作，测试已通过。  
@@ -1702,11 +2036,25 @@ mvn test -Dtest=LRUReplacerTest,ClockReplacerTest
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│  CLI:      cd engine-project && mvn -q compile exec:java │
-│  Demo:     cd engine-project && ./demo/run_demo.sh       │
-│  Tests:    mvn test -Dtest=TransactionManagerTest,...    │
-│  数据目录:  engine-project/CS307-DB/                      │
-│  演示脚本:  engine-project/demo/presentation.sql (35条)  │
+│  ① 先进目录（所有命令的前提）                              │
+│     cd .../SUSTech-DB-2/engine-project                   │
+├──────────────────────────────────────────────────────────┤
+│  交互答辩 CLI（敲 SQL）                                    │
+│     ./demo/run_defense.sh --cli    → 出现 CS307-DB>      │
+├──────────────────────────────────────────────────────────┤
+│  跑测试（老师让你跑 test 时用这个，不是 CS307-DB>）         │
+│     mvn test -q                      全部 ~136 个          │
+│     mvn test -Dtest=IndexTest -q     只跑一个类            │
+│     mvn test -Dtest=A,B,C -q         多个类逗号分隔        │
+│  常考：LRUReplacerTest / ClockReplacerTest               │
+│        IndexTest / TransactionManagerTest                │
+├──────────────────────────────────────────────────────────┤
+│  一键演示脚本（非答辩 baseline）                           │
+│     ./demo/run_demo.sh                                   │
+├──────────────────────────────────────────────────────────┤
+│  数据目录:  engine-project/CS307-DB/                     │
+│  测试源码:  engine-project/src/test/java/                │
+│  详细对照表: DEFENSE.md §14.4                            │
 └──────────────────────────────────────────────────────────┘
 ```
 

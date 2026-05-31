@@ -8,24 +8,24 @@ import edu.sustech.cs307.value.Value;
 
 /**
  * 索引访问抽象接口：定义查询优化器与物理 IndexScan 算子所需的索引操作契约。
- * <p>
- * 索引将索引列的 {@link Value} 映射到堆表记录的 {@link RID}，
- * 使 {@code WHERE col = ?}、{@code WHERE col &lt; ?} 等谓词可以走索引扫描而非全表顺序扫描。
- * </p>
+ * 
+ * 索引将索引列的 Value 映射到堆表记录的 RID，
+ * 使 WHERE col = ?、WHERE col &lt; ? 等谓词可以走索引扫描而非全表顺序扫描。
+ * 
  *
  * <h3>实现类</h3>
- * <ul>
- *   <li>{@link BPlusTreeIndex} — 基于 B+ 树的磁盘/内存索引（Task 3 主实现）</li>
- *   <li>{@link InMemoryOrderedIndex} — 基于 {@code TreeMap} 的有序索引（含完整范围扫描，可作参考）</li>
- * </ul>
+ * 
+ *   BPlusTreeIndex — 基于 B+ 树的磁盘/内存索引（Task 3 主实现）
+ *   InMemoryOrderedIndex — 基于 TreeMap 的有序索引（含完整范围扫描，可作参考）
+ * 
  *
  * <h3>扫描类型与 SQL 谓词的对应关系</h3>
- * <ul>
- *   <li>{@link #EqualTo} → {@code col = v}</li>
- *   <li>{@link #LessThan} → {@code col &lt; v} 或 {@code col &lt;= v}（isEqual 控制边界）</li>
- *   <li>{@link #MoreThan} → {@code col &gt; v} 或 {@code col &gt;= v}</li>
- *   <li>{@link #Range} → {@code col BETWEEN low AND high}</li>
- * </ul>
+ * 
+ *   #EqualTo → col = v
+ *   #LessThan → col &lt; v 或 col &lt;= v（isEqual 控制边界）
+ *   #MoreThan → col &gt; v 或 col &gt;= v
+ *   #Range → col BETWEEN low AND high
+ * 
  */
 public interface Index {
     /**
@@ -40,7 +40,7 @@ public interface Index {
      * 小于扫描的迭代器。
      *
      * @param value   比较上界
-     * @param isEqual 是否包含等于 value 的条目（{@code <=} vs {@code <}）
+     * @param isEqual 是否包含等于 value 的条目（<= vs <）
      * @return 满足条件的 (Value, RID) 条目迭代器
      */
     Iterator<Entry<Value, RID>> LessThan(Value value, boolean isEqual);
@@ -49,7 +49,7 @@ public interface Index {
      * 大于扫描的迭代器。
      *
      * @param value   比较下界
-     * @param isEqual 是否包含等于 value 的条目（{@code >=} vs {@code >}）
+     * @param isEqual 是否包含等于 value 的条目（>= vs >）
      * @return 满足条件的 (Value, RID) 条目迭代器
      */
     Iterator<Entry<Value, RID>> MoreThan(Value value, boolean isEqual);

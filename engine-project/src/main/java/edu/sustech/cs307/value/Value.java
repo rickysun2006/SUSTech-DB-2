@@ -4,13 +4,13 @@ import java.nio.ByteBuffer;
 
 /**
  * 统一值类型（Value）：引擎类型系统的核心载体，表示 SQL 中的一个标量值。
- * <p>
- * {@code Value} 将 Java 原生对象（{@code Long}、{@code Double}、{@code String}）
- * 与逻辑类型标签 {@link ValueType} 绑定，在解析器、执行器、存储层、索引层之间传递。
- * 所有算子的列访问（{@link edu.sustech.cs307.tuple.Tuple#getValue}）、
- * 表达式比较（{@link ValueComparer}）、索引键排序（{@link edu.sustech.cs307.index.ValueComparable}）
+ * 
+ * Value 将 Java 原生对象（Long、Double、String）
+ * 与逻辑类型标签 ValueType 绑定，在解析器、执行器、存储层、索引层之间传递。
+ * 所有算子的列访问（Tuple#getValue）、
+ * 表达式比较（ValueComparer）、索引键排序（ValueComparable）
  * 均基于 Value 进行。
- * </p>
+ * 
  *
  * <h3>类型系统（答辩要点）</h3>
  * <table>
@@ -21,17 +21,16 @@ import java.nio.ByteBuffer;
  * </table>
  *
  * <h3>字节序列化</h3>
- * <ul>
- *   <li>{@link #ToByte()} — Value → byte[]，写入定长 Record 时使用</li>
- *   <li>{@link #FromByte(byte[], ValueType)} — byte[] → Value，从 Record 读取时使用</li>
- * </ul>
- * <p>
- * {@link edu.sustech.cs307.tuple.TableTuple#convertByteBufToValue} 的解码逻辑
- * 与 {@code FromByte} 保持对称，确保写入/读取一致。
- * </p>
- *
- * @see ValueType   逻辑类型枚举
- * @see ValueComparer  比较运算（WHERE 谓词、ORDER BY、索引排序）
+ * 
+ *   #ToByte() — Value → byte[]，写入定长 Record 时使用
+ *   ValueType) — byte[] → Value，从 Record 读取时使用
+ * 
+ * 
+ * TableTuple#convertByteBufToValue 的解码逻辑
+ * 与 FromByte 保持对称，确保写入/读取一致。
+ * 
+ * * 相关：ValueType（逻辑类型枚举）
+ * 相关：ValueComparer（比较运算（WHERE 谓词、ORDER BY、索引排序））
  */
 public class Value {
     /** 实际存储的 Java 对象（Long / Double / String）。 */
@@ -77,10 +76,10 @@ public class Value {
 
     /**
      * 将 Value 序列化为定长字节数组，用于写入 Record 页面。
-     * <p>
+     * 
      * CHAR 编码：前 4 字节存字符串 UTF-8 长度，后续存 UTF-8 字节（总占用 64 字节槽位）。
      * INTEGER/FLOAT 编码：8 字节 Big-endian。
-     * </p>
+     * 
      *
      * @return 序列化后的字节数组
      * @throws RuntimeException 不支持的类型
@@ -99,17 +98,14 @@ public class Value {
             }
             case CHAR -> {
                 String str = (String) value;
-                ByteBuffer buffer3 = ByteBuffer.allocate(64);
-                buffer3.putInt(str.length());
-                buffer3.put(str.getBytes());
-                yield buffer3.array();
+                yield str.getBytes();
             }
             default -> throw new RuntimeException("Unsupported value type: " + type);
         };
     }
 
     /**
-     * 从字节数组反序列化为 Value（与 {@link #ToByte()} 对称）。
+     * 从字节数组反序列化为 Value（与 #ToByte() 对称）。
      *
      * @param bytes 原始字节
      * @param type  目标逻辑类型
@@ -126,14 +122,35 @@ public class Value {
                 yield new Value(buffer2.getDouble());
             }
             case CHAR -> {
-                ByteBuffer buffer3 = ByteBuffer.wrap(bytes);
-                var length = buffer3.getInt();
-                String s = new String(bytes, 4, length);
-                yield new Value(s);
+                if (bytes.length >= 4) {
+                    ByteBuffer buffer3 = ByteBuffer.wrap(bytes);
+                    int length = buffer3.getInt();
+                    if (length >= 0 && length <= bytes.length - 4 && length <= CHAR_SIZE - 4) {
+                        yield new Value(decodeCharBytes(bytes, 4, length));
+                    }
+                }
+                int end = bytes.length;
+                while (end > 0 && bytes[end - 1] == 0) {
+                    end--;
+                }
+                for (int i = 0; i < end; i++) {
+                    if (bytes[i] == 0) {
+                        end = i;
+                        break;
+                    }
+                }
+                yield new Value(decodeCharBytes(bytes, 0, end));
             }
             default -> throw new RuntimeException("Unsupported value type: " + type);
         };
 
+    }
+
+    private static String decodeCharBytes(byte[] bytes, int offset, int length) {
+        if (length <= 0) {
+            return "";
+        }
+        return new String(bytes, offset, length, java.nio.charset.StandardCharsets.UTF_8);
     }
 
     /**
@@ -147,10 +164,18 @@ public class Value {
                 return this.value.toString();
             }
             case CHAR -> {
-                byte[] bytes = ((String) this.value).getBytes();
-                ByteBuffer buffer3 = ByteBuffer.wrap(bytes);
-                var length = buffer3.getInt();
-                return new String(bytes, 4, length);
+                String str = (String) this.value;
+                int end = str.length();
+                while (end > 0 && (str.charAt(end - 1) == '\0' || str.charAt(end - 1) == '\uFFFD')) {
+                    end--;
+                }
+                for (int i = 0; i < end; i++) {
+                    if (str.charAt(i) == '\0') {
+                        end = i;
+                        break;
+                    }
+                }
+                return str.substring(0, end);
             }
             default -> throw new RuntimeException("Unsupported value type: " + type);
         }

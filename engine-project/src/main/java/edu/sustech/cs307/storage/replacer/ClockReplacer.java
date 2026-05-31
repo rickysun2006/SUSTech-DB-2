@@ -3,18 +3,16 @@ package edu.sustech.cs307.storage.replacer;
 /**
  * Clock（二次机会）页替换器——DBManager 默认注入的替代策略。
  *
- * <p><b>算法思想：</b>维护一个环形队列，时钟指针 {@link #clockHand} 扫描 unpinned 帧；
- * 若 ref bit 为 1 则清零并给"第二次机会"，为 0 则选中为 Victim。</p>
+ * 算法思想：维护一个环形队列，时钟指针 #clockHand 扫描 unpinned 帧；
+ * 若 ref bit 为 1 则清零并给"第二次机会"，为 0 则选中为 Victim。
  *
- * <p><b>状态编码（{@link #status}）：</b></p>
- * <ul>
- *   <li>0 = 空槽</li>
- *   <li>1 = pinned（使用中）</li>
- *   <li>2 = unpinned（可淘汰，Unpin 时 ref bit 置 true）</li>
- * </ul>
- *
- * @see PageReplacer
- * @see edu.sustech.cs307.system.DBManager
+ * 状态编码（#status）：
+ * 
+ *   0 = 空槽
+ *   1 = pinned（使用中）
+ *   2 = unpinned（可淘汰，Unpin 时 ref bit 置 true）
+ * 
+ * * 相关：PageReplacer（* @see edu.sustech.cs307.system.DBManager）
  */
 public class ClockReplacer implements PageReplacer {
     /** 环形数组容量，等于缓冲池帧数。 */

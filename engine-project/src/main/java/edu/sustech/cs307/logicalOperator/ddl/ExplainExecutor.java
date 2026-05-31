@@ -14,32 +14,30 @@ import org.pmw.tinylog.Logger;
 import java.util.List;
 
 /**
- * {@code EXPLAIN SELECT ...} 语句执行器，输出 SELECT 的逻辑计划文本。
- * <p>
- * <b>对应 SQL</b>：
- * <pre>
+ * EXPLAIN SELECT ... 语句执行器，输出 SELECT 的逻辑计划文本。
+ * 
+ * 对应 SQL：
+ * 
  * EXPLAIN SELECT ...;
- * </pre>
- * 当前<b>仅支持</b>内层语句为 {@link Select}；EXPLAIN INSERT/UPDATE 等会抛不支持异常。
- * <p>
- * <b>在 LogicalPlanner 中的位置</b>：
- * 不返回 {@code LogicalOperator} 给上层执行引擎，而是本类内部调用
- * {@link LogicalPlanner#handleSelect} 构建计划后格式化输出，<b>不调用 PhysicalPlanner</b>，
+ * 
+ * 当前仅支持内层语句为 Select；EXPLAIN INSERT/UPDATE 等会抛不支持异常。
+ * 
+ * 在 LogicalPlanner 中的位置：
+ * 不返回 LogicalOperator 给上层执行引擎，而是本类内部调用
+ * LogicalPlanner#handleSelect 构建计划后格式化输出，不调用 PhysicalPlanner，
  * 也不实际执行查询。
- * <p>
- * <b>元数据与磁盘变更</b>：
- * <b>无</b>。仅读取 catalog（如 {@code handleSelect} 中 TableScan 校验表存在、
+ * 
+ * 元数据与磁盘变更：
+ * 无。仅读取 catalog（如 handleSelect 中 TableScan 校验表存在、
  * IndexScanOptimizer 查索引元数据），不读写数据页。
- * <p>
- * <b>输出流程</b>：
- * <ol>
- *   <li>{@code handleSelect} 生成逻辑计划根；</li>
- *   <li>{@link PlanPrinter#formatPlan} 转为根→叶的多行字符串（详见 {@link PlanPrinter} JavaDoc）；</li>
- *   <li>每行 {@code Logger.info} 打印到控制台。</li>
- * </ol>
- *
- * @see PlanPrinter
- * @see edu.sustech.cs307.optimizer.LogicalPlanner#handleSelect
+ * 
+ * 输出流程：
+ * 
+ *   handleSelect 生成逻辑计划根；
+ *   PlanPrinter#formatPlan 转为根→叶的多行字符串（详见 PlanPrinter JavaDoc）；
+ *   每行 Logger.info 打印到控制台。
+ * 
+ * * 相关：PlanPrinter（* @see edu.sustech.cs307.optimizer.LogicalPlanner#handleSelect）
  */
 public class ExplainExecutor implements DMLExecutor {
 

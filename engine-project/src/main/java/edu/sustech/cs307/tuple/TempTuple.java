@@ -9,15 +9,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 临时元组（TempTuple）：仅持有有序 {@link Value} 列表、不含列名 Schema 的轻量元组。
- * <p>
- * 主要用于 INSERT 语句执行路径：解析器将 VALUES 子句中的字面量转为 {@code List<Value>}，
- * 再包装为 {@code TempTuple} 传递给存储层写入。
- * 由于临时元组没有 (表名, 列名) 信息，{@link #getValue(TabCol)} 会抛出异常，
- * 调用方应直接使用 {@link #getValues()} 按位置访问。
- * </p>
- *
- * @see TableTuple 带 Schema 和物理记录的正式表元组
+ * 临时元组（TempTuple）：仅持有有序 Value 列表、不含列名 Schema 的轻量元组。
+ * 
+ * 主要用于 INSERT 语句执行路径：解析器将 VALUES 子句中的字面量转为 List<Value>，
+ * 再包装为 TempTuple 传递给存储层写入。
+ * 由于临时元组没有 (表名, 列名) 信息，#getValue(TabCol) 会抛出异常，
+ * 调用方应直接使用 #getValues() 按位置访问。
+ * 
+ * * 相关：TableTuple（带 Schema 和物理记录的正式表元组）
  */
 public class TempTuple extends Tuple {
     /** 按 INSERT 列顺序排列的值列表。 */
@@ -33,7 +32,7 @@ public class TempTuple extends Tuple {
     /**
      * 临时元组不支持按列名访问——没有 TabCol Schema。
      *
-     * @throws DBException 始终抛出 {@link ExceptionTypes#GET_VALUE_FROM_TEMP_TUPLE}
+     * @throws DBException 始终抛出 ExceptionTypes#GET_VALUE_FROM_TEMP_TUPLE
      */
     @Override
     public Value getValue(TabCol tabCol) throws DBException {

@@ -1,64 +1,65 @@
 package edu.sustech.cs307.index.bptree;
 
+import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Map;
 import java.util.Queue;
 
 /**
  * 通用 B+ 树（B+ Tree）有序索引数据结构。
- * <p>
- * B+ 树是数据库索引的经典实现，本引擎在 {@link edu.sustech.cs307.index.BPlusTreeIndex} 中
- * 以 {@code BPlusTree<ValueComparable, RID>} 的形式使用它，将索引列值映射到堆表记录地址。
- * </p>
+ * 
+ * B+ 树是数据库索引的经典实现，本引擎在 BPlusTreeIndex 中
+ * 以 BPlusTree<ValueComparable, RID> 的形式使用它，将索引列值映射到堆表记录地址。
+ * 
  *
  * <h3>B+ 树结构（答辩要点）</h3>
- * <pre>
+ * 
  *                    [ InternalNode: 分隔键 keys + 子指针 children ]
  *                   /          |          \
  *     [ LeafNode: k1→v1, k2→v2 ] ↔ [ LeafNode: k3→v3, ... ] ↔ ...   ← 叶子链表
- * </pre>
- * <ul>
- *   <li><b>内部节点（InternalNode）</b>：仅存储路由键和子节点指针，不存数据值；
- *       键用于二分查找定位应下沉的子树。</li>
- *   <li><b>叶子节点（LeafNode）</b>：存储 (key, value) 对，键有序排列；
- *       叶子间通过 {@code next} 指针形成链表，支持高效范围扫描。</li>
- *   <li><b>分支因子（branchingFactor）</b>：默认 128，控制节点容量。
- *       内部节点最多 branchingFactor 个子指针；叶子最多 branchingFactor-1 个键值对。</li>
- * </ul>
+ * 
+ * 
+ *   内部节点（InternalNode）：仅存储路由键和子节点指针，不存数据值；
+ *       键用于二分查找定位应下沉的子树。
+ *   叶子节点（LeafNode）：存储 (key, value) 对，键有序排列；
+ *       叶子间通过 next 指针形成链表，支持高效范围扫描。
+ *   分支因子（branchingFactor）：默认 128，控制节点容量。
+ *       内部节点最多 branchingFactor 个子指针；叶子最多 branchingFactor-1 个键值对。
+ * 
  *
  * <h3>核心操作复杂度</h3>
- * <ul>
- *   <li>查找 search：O(log n)，从根到叶子的二分下沉</li>
- *   <li>插入 insert：O(log n)，可能触发叶子/内部节点 split 及根分裂</li>
- *   <li>删除 delete：O(log n)，可能触发 underflow 后的 merge 与根收缩</li>
- *   <li>范围查询 searchRange：O(log n + k)，定位起始叶子后沿链表顺序收集 k 个结果</li>
- * </ul>
+ * 
+ *   查找 search：O(log n)，从根到叶子的二分下沉
+ *   插入 insert：O(log n)，可能触发叶子/内部节点 split 及根分裂
+ *   删除 delete：O(log n)，可能触发 underflow 后的 merge 与根收缩
+ *   范围查询 searchRange：O(log n + k)，定位起始叶子后沿链表顺序收集 k 个结果
+ * 
  *
  * <h3>分裂与合并策略</h3>
- * <ul>
- *   <li>叶子 split：后半段键值对移入新兄弟叶子，更新 next 链表指针</li>
- *   <li>内部 split：中间键上推至父节点，后半段子树移入新兄弟</li>
- *   <li>underflow merge：与左/右兄弟合并，必要时从父节点删除分隔键</li>
- * </ul>
+ * 
+ *   叶子 split：后半段键值对移入新兄弟叶子，更新 next 链表指针
+ *   内部 split：中间键上推至父节点，后半段子树移入新兄弟
+ *   underflow merge：与左/右兄弟合并，必要时从父节点删除分隔键
+ * 
  *
- * @param <K> 键类型，须实现 {@link Comparable}（本引擎中为 {@link edu.sustech.cs307.index.ValueComparable}）
- * @param <V> 值类型（本引擎中为 {@link edu.sustech.cs307.record.RID}）
- * @see edu.sustech.cs307.index.BPlusTreeIndex 索引适配层
+ * @param <K> 键类型，须实现 Comparable（本引擎中为 ValueComparable）
+ * @param <V> 值类型（本引擎中为 RID） * 相关：BPlusTreeIndex（索引适配层）
  */
 public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * 范围查询的边界策略：开区间（EXCLUSIVE）或闭区间（INCLUSIVE）。
-	 * 用于 {@link #searchRange} 精确控制 {@code (key1, key2)} 的左右端点是否包含。
+	 * 用于 #searchRange 精确控制 (key1, key2) 的左右端点是否包含。
 	 */
 	public static enum RangePolicy {
-		/** 不包含边界值：{@code key > key1 AND key < key2} */
+		/** 不包含边界值：key > key1 AND key < key2 */
 		EXCLUSIVE,
-		/** 包含边界值：{@code key >= key1 AND key <= key2} */
+		/** 包含边界值：key >= key1 AND key <= key2 */
 		INCLUSIVE
 	}
 
@@ -94,18 +95,18 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * Returns the value to which the specified key is associated, or
-	 * {@code null} if this tree contains no association for the key.
+	 * null if this tree contains no association for the key.
 	 *
-	 * <p>
-	 * A return value of {@code null} does not <i>necessarily</i> indicate that
+	 * 
+	 * A return value of null does not necessarily indicate that
 	 * the tree contains no association for the key; it's also possible that the
-	 * tree explicitly associates the key to {@code null}.
+	 * tree explicitly associates the key to null.
 	 * 
 	 * @param key
 	 *            the key whose associated value is to be returned
 	 * 
 	 * @return the value to which the specified key is associated, or
-	 *         {@code null} if this tree contains no association for the key
+	 *         null if this tree contains no association for the key
 	 */
 	public V search(K key) {
 		return root.getValue(key);
@@ -113,24 +114,61 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * Returns the values associated with the keys specified by the range:
-	 * {@code key1} and {@code key2}.
+	 * key1 and key2.
 	 * 
 	 * @param key1
 	 *            the start key of the range
 	 * @param policy1
-	 *            the range policy, {@link RangePolicy#EXCLUSIVE} or
-	 *            {@link RangePolicy#INCLUSIVE}
+	 *            the range policy, RangePolicy#EXCLUSIVE or
+	 *            RangePolicy#INCLUSIVE
 	 * @param key2
 	 *            the end end of the range
 	 * @param policy2
-	 *            the range policy, {@link RangePolicy#EXCLUSIVE} or
-	 *            {@link RangePolicy#INCLUSIVE}
+	 *            the range policy, RangePolicy#EXCLUSIVE or
+	 *            RangePolicy#INCLUSIVE
 	 * @return the values associated with the keys specified by the range:
-	 *         {@code key1} and {@code key2}
+	 *         key1 and key2
 	 */
 	public List<V> searchRange(K key1, RangePolicy policy1, K key2,
 			RangePolicy policy2) {
 		return root.getRange(key1, policy1, key2, policy2);
+	}
+
+	/**
+	 * 范围查询，返回 (key, value) 对列表，供索引层构造 Entry 迭代器。
+	 */
+	public List<Map.Entry<K, V>> searchRangeEntries(K key1, RangePolicy policy1, K key2,
+			RangePolicy policy2) {
+		if (root.keyNumber() == 0) {
+			return Collections.emptyList();
+		}
+		return root.getRangeEntries(key1, policy1, key2, policy2);
+	}
+
+	/** 返回树中最小的键；空树返回 null。 */
+	public K getMinKey() {
+		if (root.keyNumber() == 0) {
+			return null;
+		}
+		Node node = root;
+		while (node instanceof InternalNode internal) {
+			node = internal.children.get(0);
+		}
+		LeafNode leaf = (LeafNode) node;
+		return leaf.keys.get(0);
+	}
+
+	/** 返回树中最大的键；空树返回 null。 */
+	public K getMaxKey() {
+		if (root.keyNumber() == 0) {
+			return null;
+		}
+		Node node = root;
+		while (node instanceof InternalNode internal) {
+			node = internal.children.get(internal.children.size() - 1);
+		}
+		LeafNode leaf = (LeafNode) node;
+		return leaf.keys.get(leaf.keys.size() - 1);
 	}
 
 	/**
@@ -159,7 +197,7 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * 按层（BFS）打印 B+ 树结构，每层一行，用于调试与答辩演示。
-	 * 格式：{@code {keys}, {keys}, ...}\n{下一层}...
+	 * 格式：{keys, {keys}, ...}\n{下一层}...
 	 */
 	public String toString() {
 		Queue<List<Node>> queue = new LinkedList<List<Node>>();
@@ -193,7 +231,7 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * B+ 树节点抽象基类（内部节点与叶子节点的公共接口）。
-	 * 所有节点维护有序的 {@code keys} 列表，支持查找、插入、删除、分裂、合并及范围查询。
+	 * 所有节点维护有序的 keys 列表，支持查找、插入、删除、分裂、合并及范围查询。
 	 */
 	private abstract class Node {
 		/** 节点内的有序键列表（内部节点为路由键，叶子节点为索引键）。 */
@@ -214,6 +252,9 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		abstract List<V> getRange(K key1, RangePolicy policy1, K key2,
 				RangePolicy policy2);
 
+		abstract List<Map.Entry<K, V>> getRangeEntries(K key1, RangePolicy policy1, K key2,
+				RangePolicy policy2);
+
 		abstract void merge(Node sibling);
 
 		abstract Node split();
@@ -229,7 +270,7 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * 内部节点：仅存分隔键和子节点指针，不存实际数据值。
-	 * 查找时通过 {@link #getChild(K)} 二分定位应下沉的子树；
+	 * 查找时通过 #getChild(K) 二分定位应下沉的子树；
 	 * 插入/删除可能导致子节点 overflow/underflow，触发 split/merge 及根升级。
 	 */
 	private class InternalNode extends Node {
@@ -297,6 +338,12 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		}
 
 		@Override
+		List<Map.Entry<K, V>> getRangeEntries(K key1, RangePolicy policy1, K key2,
+				RangePolicy policy2) {
+			return getChild(key1).getRangeEntries(key1, policy1, key2, policy2);
+		}
+
+		@Override
 		void merge(Node sibling) {
 			@SuppressWarnings("unchecked")
 			InternalNode node = (InternalNode) sibling;
@@ -332,7 +379,7 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		/**
 		 * 根据查找键定位应下沉的子节点（内部节点的核心路由逻辑）。
 		 * 使用二分查找：若 key 命中 keys[i]，则走 children[i+1]（右子树）；
-		 * 否则走 {@code -loc-1} 位置的子指针。
+		 * 否则走 -loc-1 位置的子指针。
 		 */
 		Node getChild(K key) {
 			int loc = Collections.binarySearch(keys, key);
@@ -380,7 +427,7 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 
 	/**
 	 * 叶子节点：存储 (key, value) 数据对，是 B+ 树中唯一持有实际值的节点。
-	 * 所有叶子通过 {@code next} 指针形成有序链表，使范围扫描只需 O(k) 顺序遍历。
+	 * 所有叶子通过 next 指针形成有序链表，使范围扫描只需 O(k) 顺序遍历。
 	 * 插入时若键已存在则覆盖 value（支持索引键更新）。
 	 */
 	private class LeafNode extends Node {
@@ -438,6 +485,16 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		List<V> getRange(K key1, RangePolicy policy1, K key2,
 				RangePolicy policy2) {
 			List<V> result = new LinkedList<V>();
+			for (Map.Entry<K, V> entry : getRangeEntries(key1, policy1, key2, policy2)) {
+				result.add(entry.getValue());
+			}
+			return result;
+		}
+
+		@Override
+		List<Map.Entry<K, V>> getRangeEntries(K key1, RangePolicy policy1, K key2,
+				RangePolicy policy2) {
+			List<Map.Entry<K, V>> result = new LinkedList<>();
 			LeafNode node = this;
 			while (node != null) {
 				Iterator<K> kIt = node.keys.iterator();
@@ -448,11 +505,12 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 					int cmp1 = key.compareTo(key1);
 					int cmp2 = key.compareTo(key2);
 					if (((policy1 == RangePolicy.EXCLUSIVE && cmp1 > 0) || (policy1 == RangePolicy.INCLUSIVE && cmp1 >= 0))
-							&& ((policy2 == RangePolicy.EXCLUSIVE && cmp2 < 0) || (policy2 == RangePolicy.INCLUSIVE && cmp2 <= 0)))
-						result.add(value);
-					else if ((policy2 == RangePolicy.EXCLUSIVE && cmp2 >= 0)
-							|| (policy2 == RangePolicy.INCLUSIVE && cmp2 > 0))
+							&& ((policy2 == RangePolicy.EXCLUSIVE && cmp2 < 0) || (policy2 == RangePolicy.INCLUSIVE && cmp2 <= 0))) {
+						result.add(new AbstractMap.SimpleEntry<>(key, value));
+					} else if ((policy2 == RangePolicy.EXCLUSIVE && cmp2 >= 0)
+							|| (policy2 == RangePolicy.INCLUSIVE && cmp2 > 0)) {
 						return result;
+					}
 				}
 				node = node.next;
 			}

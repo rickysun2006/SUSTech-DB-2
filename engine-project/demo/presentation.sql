@@ -77,11 +77,13 @@ CREATE INDEX idx_t_id ON t (id);
 SHOW INDEX idx_t_id;
 SELECT t.id, t.name FROM t WHERE t.id = 5;
 
--- [7] UPDATE
+-- [7] UPDATE / DELETE (Task 2 DML, PDF Q&A)
 UPDATE t SET t.name = 'updated' WHERE t.id = 1;
 SELECT t.id, t.name FROM t WHERE t.id = 1;
+DELETE FROM t WHERE t.id = 35;
+SELECT count(*) FROM t;
 
--- [6] Transaction begin + commit + rollback demo
+-- [8] Transaction begin + commit + rollback demo
 BEGIN;
 INSERT INTO t (id, name, age, gpa) VALUES (99, 'txn', 22, 3.99);
 SELECT t.id, t.name FROM t WHERE t.id = 99;

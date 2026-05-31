@@ -7,22 +7,21 @@ import edu.sustech.cs307.value.ValueComparer;
 import java.util.Objects;
 
 /**
- * {@link Value} 的 Comparable 包装器，使 B+ 树能以索引列值作为排序键。
- * <p>
- * Java 标准库的 {@code TreeMap}/{@code BPlusTree} 要求键类型实现 {@link Comparable}。
- * 而本引擎的 {@link Value} 本身不实现 Comparable（比较逻辑集中在 {@link ValueComparer}，
+ * Value 的 Comparable 包装器，使 B+ 树能以索引列值作为排序键。
+ * 
+ * Java 标准库的 TreeMap/BPlusTree 要求键类型实现 Comparable。
+ * 而本引擎的 Value 本身不实现 Comparable（比较逻辑集中在 ValueComparer，
  * 需处理 NULL 语义和跨类型检查），因此通过本包装类桥接。
- * </p>
+ * 
  *
  * <h3>比较与相等语义</h3>
- * <ul>
- *   <li>{@link #compareTo} 委托 {@link ValueComparer#compare}，遵循 SQL 排序规则</li>
- *   <li>{@link #equals} / {@link #hashCode} 基于 Value 的 type + value 字段，
- *       保证 B+ 树中键的唯一性和 Hash 一致性</li>
- * </ul>
- *
- * @see BPlusTreeIndex 使用 ValueComparable 作为 B+ 树键类型
- * @see ValueComparer  统一的 Value 比较器（含 NULL 处理）
+ * 
+ *   #compareTo 委托 ValueComparer#compare，遵循 SQL 排序规则
+ *   #equals / #hashCode 基于 Value 的 type + value 字段，
+ *       保证 B+ 树中键的唯一性和 Hash 一致性
+ * 
+ * * 相关：BPlusTreeIndex（使用 ValueComparable 作为 B+ 树键类型）
+ * 相关：ValueComparer（统一的 Value 比较器（含 NULL 处理））
  */
 public final class ValueComparable implements Comparable<ValueComparable> {
     /** 被包装的索引列值。 */

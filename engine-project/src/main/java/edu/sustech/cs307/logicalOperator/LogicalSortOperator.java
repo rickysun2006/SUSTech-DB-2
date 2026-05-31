@@ -6,28 +6,26 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 逻辑排序算子，对应关系代数中对结果的 <b>排序 τ</b>，实现 SQL {@code ORDER BY}。
- * <p>
- * <b>逻辑计划节点含义</b>：对子算子输出的全部元组，按 {@code orderByElements} 指定的
+ * 逻辑排序算子，对应关系代数中对结果的 排序 τ，实现 SQL ORDER BY。
+ * 
+ * 逻辑计划节点含义：对子算子输出的全部元组，按 orderByElements 指定的
  * 列及 ASC/DESC 方向进行全量排序后输出（非流式 Top-K）。
- * <p>
- * <b>在 LogicalPlanner 树中的位置</b>：
- * 当 {@code PlainSelect} 含 {@code ORDER BY} 时，{@code handleSelect} 在计划<b>最外层</b>
- * （Project/Aggregate 之上）包裹本算子，使其成为 SELECT 逻辑计划的<b>根节点</b>：
- * <pre>
+ * 
+ * 在 LogicalPlanner 树中的位置：
+ * 当 PlainSelect 含 ORDER BY 时，handleSelect 在计划最外层
+ * （Project/Aggregate 之上）包裹本算子，使其成为 SELECT 逻辑计划的根节点：
+ * 
  *   LogicalSortOperator          ← 根（有 ORDER BY 时）
  *     └── Project / Aggregate
  *           └── Filter → Join* → Scan*
- * </pre>
+ * 
  * 无 ORDER BY 时计划根为 Project 或 Aggregate。
- * <p>
- * <b>与 PhysicalPlanner 的对应</b>：
- * {@link edu.sustech.cs307.optimizer.PhysicalPlanner#handleSort} 映射为
- * {@link edu.sustech.cs307.physicalOperator.SortOperator}，
- * 先将子算子结果 materialize 到内存列表，再按 {@code OrderByElement} 比较排序。
- *
- * @see LogicalProjectOperator
- * @see LogicalAggregateOperator
+ * 
+ * 与 PhysicalPlanner 的对应：
+ * PhysicalPlanner#handleSort 映射为
+ * SortOperator，
+ * 先将子算子结果 materialize 到内存列表，再按 OrderByElement 比较排序。
+ * * 相关：LogicalProjectOperator（* @see LogicalAggregateOperator）
  */
 public class LogicalSortOperator extends LogicalOperator {
     /** 输入子算子（Project 或 Aggregate 的输出）。 */

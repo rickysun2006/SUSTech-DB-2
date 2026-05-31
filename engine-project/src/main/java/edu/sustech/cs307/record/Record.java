@@ -4,15 +4,13 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 
 /**
- * 记录（Record）——表一行数据的内存表示，底层为定长 {@link ByteBuf}。
+ * 记录（Record）——表一行数据的内存表示，底层为定长 ByteBuf。
  *
- * <p>record_size 由表 schema 决定；各列通过 {@link #GetColumnValue} / {@link #SetColumnValue}
- * 按 offset/len 切片访问。Serialize/Deserialize 用于拷贝或与网络层交互。</p>
+ * record_size 由表 schema 决定；各列通过 #GetColumnValue / #SetColumnValue
+ * 按 offset/len 切片访问。Serialize/Deserialize 用于拷贝或与网络层交互。
  *
- * <p>从磁盘读取时通常由 {@link RecordFileHandle#GetRecord} 从 slot 的 ByteBuf 构造，
- * 不额外分配大缓冲区（slice 视图）。</p>
- *
- * @see RecordFileHandle
+ * 从磁盘读取时通常由 RecordFileHandle#GetRecord 从 slot 的 ByteBuf 构造，
+ * 不额外分配大缓冲区（slice 视图）。
  */
 public class Record {
     /** 记录字节数据（定长或带 capacity 的缓冲区）。 */

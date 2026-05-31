@@ -13,8 +13,8 @@ import edu.sustech.cs307.storage.PagePosition;
 /**
  * 记录管理器——表级数据文件的创建、打开、关闭（Record 存储层入口）。
  *
- * <p><b>表数据文件布局（答辩要点）：</b></p>
- * <pre>
+ * 表数据文件布局（答辩要点）：
+ * 
  *   {table_name}/data  （相对 DB 根目录）
  *
  *   Page 0（文件头页，offset=0）:
@@ -25,17 +25,15 @@ import edu.sustech.cs307.storage.PagePosition;
  *     [RecordPageHeader 8B]   next_free_page, num_records
  *     [BitMap]                每 slot 1 bit，标记占用/空闲
  *     [Slot 0][Slot 1]...     定长 record_size 字节的记录槽
- * </pre>
+ * 
  *
- * <p><b>与下层协作：</b></p>
- * <ul>
- *   <li>{@link DiskManager}：CreateFile / ReadPage / FlushPage / DeleteFile</li>
- *   <li>{@link BufferPool}：OpenFile 时 FetchPage 缓存 Page 0；CloseFile 时 FlushAllPages</li>
- *   <li>{@link RecordFileHandle}：打开后提供 Insert/Get/Delete/Update 等记录级操作</li>
- * </ul>
- *
- * @see RecordFileHandle
- * @see RecordFileHeader
+ * 与下层协作：
+ * 
+ *   DiskManager：CreateFile / ReadPage / FlushPage / DeleteFile
+ *   BufferPool：OpenFile 时 FetchPage 缓存 Page 0；CloseFile 时 FlushAllPages
+ *   RecordFileHandle：打开后提供 Insert/Get/Delete/Update 等记录级操作
+ * 
+ * * 相关：RecordFileHandle（* @see RecordFileHeader）
  */
 public class RecordManager {
     private final DiskManager diskManager;
@@ -51,16 +49,16 @@ public class RecordManager {
     /**
      * 创建表 data 文件并初始化 Page 0 的文件头。
      *
-     * <p><b>初始化步骤：</b></p>
-     * <ol>
-     *   <li>校验 record_size 合法</li>
-     *   <li>DiskManager.CreateFile 创建空文件并登记 filePages</li>
-     *   <li>读 Page 0，写入 RecordFileHeader（record_size、slots_per_page、bitmap_size 等）</li>
-     *   <li>标记 dirty 并 FlushPage 落盘</li>
-     * </ol>
+     * 初始化步骤：
+     * 
+     *   校验 record_size 合法
+     *   DiskManager.CreateFile 创建空文件并登记 filePages
+     *   读 Page 0，写入 RecordFileHeader（record_size、slots_per_page、bitmap_size 等）
+     *   标记 dirty 并 FlushPage 落盘
+     * 
      *
-     * <p>slots_per_page 公式：{@code 8×(4096-页头-bitmap)/ (1+record_size×8)}，
-     * 即一页能容纳多少定长 slot（含 bitmap 开销）。</p>
+     * slots_per_page 公式：8×(4096-页头-bitmap)/ (1+record_size×8)，
+     * 即一页能容纳多少定长 slot（含 bitmap 开销）。
      */
     public void CreateFile(String filename, int record_size) throws DBException {
         if (record_size <= 0 || record_size > MAX_RECORD_SIZE) {
@@ -71,13 +69,14 @@ public class RecordManager {
         diskManager.ReadPage(page, filename, 0, Page.DEFAULT_PAGE_SIZE);
         RecordFileHeader recordFileHeader = new RecordFileHeader(page.data);
         recordFileHeader.setRecordSize(record_size);
-        recordFileHeader.setNumberOfPages(0); // 数据页计数，Page 0 为文件头不计入
+        recordFileHeader.setNumberOfPages(1);
         recordFileHeader.setFirstFreePage(RecordPageHeader.NO_NEXT_FREE_PAGE);
         recordFileHeader.setNumberOfRecordsPrePage(
                 (8 * (Page.DEFAULT_PAGE_SIZE - RecordPageHeader.SIZE) / (1 + record_size * 8)));
         recordFileHeader.setBitMapSize((recordFileHeader.getNumberOfRecordsPrePage() + 7) / 8);
         page.dirty = true;
         diskManager.FlushPage(page);
+        diskManager.AllocatePage(filename);
     }
 
     /** 删除 data 文件（元数据由 MetaManager 单独处理）。 */
@@ -86,10 +85,10 @@ public class RecordManager {
     }
 
     /**
-     * 打开表 data 文件，返回 {@link RecordFileHandle}。
+     * 打开表 data 文件，返回 RecordFileHandle。
      *
-     * <p>通过 BufferPool.FetchPage 加载 Page 0，解析 RecordFileHeader 作为 fileHeader；
-     * 后续记录操作经 handle 间接使用 bufferPool。</p>
+     * 通过 BufferPool.FetchPage 加载 Page 0，解析 RecordFileHeader 作为 fileHeader；
+     * 后续记录操作经 handle 间接使用 bufferPool。
      *
      * @param table_name 表名（内部拼接为 "tablename/data"）
      */

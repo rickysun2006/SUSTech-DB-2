@@ -13,29 +13,28 @@ import edu.sustech.cs307.exception.ExceptionTypes;
 
 /**
  * 表级元数据（TableMeta）：描述一张表的 Schema、列布局与索引信息。
- * <p>
- * 是 Catalog 的核心数据结构，被 {@link MetaManager} 管理并持久化到 {@code meta_data.json}。
+ * 
+ * 是 Catalog 的核心数据结构，被 MetaManager 管理并持久化到 meta_data.json。
  * 存储层和执行层均依赖 TableMeta 来定位列、计算记录宽度、查找索引。
- * </p>
+ * 
  *
  * <h3>双索引结构（答辩要点）</h3>
- * <ul>
- *   <li>{@link #columns_list} — 有序列表，保持列的物理存储顺序（决定 offset 累加）；
- *       JSON 序列化的主字段，重启后按此顺序重建布局。</li>
- *   <li>{@link #columns} — {@code Map<列名, ColumnMeta>}，{@code @JsonIgnore} 不参与持久化，
- *       由 columns_list 在构造/反序列化时重建，提供 O(1) 按名查找。</li>
- * </ul>
+ * 
+ *   #columns_list — 有序列表，保持列的物理存储顺序（决定 offset 累加）；
+ *       JSON 序列化的主字段，重启后按此顺序重建布局。
+ *   #columns — Map<列名, ColumnMeta>，@JsonIgnore 不参与持久化，
+ *       由 columns_list 在构造/反序列化时重建，提供 O(1) 按名查找。
+ * 
  *
  * <h3>定长记录布局</h3>
- * <p>
- * 每列在记录中的 {@code offset} 和 {@code len} 由 {@link ColumnMeta} 定义。
+ * 
+ * 每列在记录中的 offset 和 len 由 ColumnMeta 定义。
  * 创建表时按 columns_list 顺序累加：INTEGER/FLOAT 各占 8 字节，CHAR 占 64 字节。
- * {@link edu.sustech.cs307.tuple.TableTuple#getValue} 据此从 Record 字节块中切片解码。
- * </p>
- *
- * @see ColumnMeta 列级元数据
- * @see IndexMeta  索引元数据
- * @see MetaManager Catalog 管理器
+ * TableTuple#getValue 据此从 Record 字节块中切片解码。
+ * 
+ * * 相关：ColumnMeta（列级元数据）
+ * 相关：IndexMeta（索引元数据）
+ * 相关：MetaManager（Catalog 管理器）
  */
 public class TableMeta {
     /** 表名，Catalog 中的唯一标识。 */

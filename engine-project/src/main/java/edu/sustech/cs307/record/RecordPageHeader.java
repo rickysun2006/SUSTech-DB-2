@@ -3,17 +3,15 @@ package edu.sustech.cs307.record;
 import io.netty.buffer.ByteBuf;
 
 /**
- * 记录页头（RecordPageHeader）——每个<b>数据页</b>最前 8 字节。
+ * 记录页头（RecordPageHeader）——每个数据页最前 8 字节。
  *
- * <p><b>布局：</b></p>
- * <pre>
+ * 布局：
+ * 
  *   offset 0: next_free_page (int)  空闲页链表的下一页 page_id
  *   offset 4: num_records (int)     本页当前已占用 slot 数
- * </pre>
+ * 
  *
- * <p>{@link #NO_NEXT_FREE_PAGE} = 0x7fffffff 表示链表末尾或无后继。</p>
- *
- * @see RecordPageHandle
+ * #NO_NEXT_FREE_PAGE = 0x7fffffff 表示链表末尾或无后继。
  */
 public class RecordPageHeader {
     /** 页头占用字节数。 */

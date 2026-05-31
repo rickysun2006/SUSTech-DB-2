@@ -1,18 +1,16 @@
 package edu.sustech.cs307.storage.replacer;
 
 /**
- * 页替换策略接口——当缓冲池无空闲帧时，由 {@link edu.sustech.cs307.storage.BufferPool}
+ * 页替换策略接口——当缓冲池无空闲帧时，由 BufferPool
  * 调用以选出可被覆写的 frame_id。
  *
- * <p><b>与 pin/unpin 的协作（Task 1 核心）：</b></p>
- * <ul>
- *   <li>帧被 FetchPage / NewPage 首次固定时调用 {@link #Pin}，从"可淘汰"集合移除。</li>
- *   <li>unpin 使 pin_count 降为 0 时调用 {@link #Unpin}，帧重新进入"可淘汰"集合。</li>
- *   <li>{@link #Victim} 仅从 unpinned 帧中选取牺牲者；若全部 pinned 则返回 -1。</li>
- * </ul>
- *
- * @see LRUReplacer
- * @see edu.sustech.cs307.storage.replacer.ClockReplacer
+ * 与 pin/unpin 的协作（Task 1 核心）：
+ * 
+ *   帧被 FetchPage / NewPage 首次固定时调用 #Pin，从"可淘汰"集合移除。
+ *   unpin 使 pin_count 降为 0 时调用 #Unpin，帧重新进入"可淘汰"集合。
+ *   #Victim 仅从 unpinned 帧中选取牺牲者；若全部 pinned 则返回 -1。
+ * 
+ * * 相关：LRUReplacer（* @see edu.sustech.cs307.storage.replacer.ClockReplacer）
  */
 public interface PageReplacer {
     /** 选出一个 unpinned 的 frame_id 作为牺牲页；无可淘汰帧时返回 -1。 */

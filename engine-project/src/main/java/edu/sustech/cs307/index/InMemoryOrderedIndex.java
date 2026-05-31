@@ -16,21 +16,20 @@ import java.util.Map.Entry;
 import java.util.NavigableMap;
 
 /**
- * 基于 {@link TreeMap} 的内存有序索引实现（含完整范围扫描能力）。
- * <p>
- * 与 {@link BPlusTreeIndex} 不同，本类利用 Java {@code TreeMap} 的红黑树实现
- * 自动维护键的有序性，并原生支持 {@code headMap}/{@code tailMap}/{@code subMap} 等范围视图。
+ * 基于 TreeMap 的内存有序索引实现（含完整范围扫描能力）。
+ * 
+ * 与 BPlusTreeIndex 不同，本类利用 Java TreeMap 的红黑树实现
+ * 自动维护键的有序性，并原生支持 headMap/tailMap/subMap 等范围视图。
  * 可作为 Task 3 范围索引扫描的参考实现，或用于测试/原型阶段。
- * </p>
+ * 
  *
  * <h3>持久化</h3>
- * <p>
- * 构造时若 {@code persistPath} 指向的 JSON 文件存在，则反序列化加载索引数据；
- * 键值对为 {@code Value → RID}，依赖 Jackson 的多态序列化。
- * </p>
- *
- * @see BPlusTreeIndex 基于 B+ 树的索引（Task 3 主路径）
- * @see Index 索引访问接口
+ * 
+ * 构造时若 persistPath 指向的 JSON 文件存在，则反序列化加载索引数据；
+ * 键值对为 Value → RID，依赖 Jackson 的多态序列化。
+ * 
+ * * 相关：BPlusTreeIndex（基于 B+ 树的索引（Task 3 主路径））
+ * 相关：Index（索引访问接口）
  */
 public class InMemoryOrderedIndex implements Index {
 
@@ -69,10 +68,10 @@ public class InMemoryOrderedIndex implements Index {
 
     /**
      * 小于扫描：返回所有 key &lt; value（或 &lt;=，取决于 isEqual）的条目。
-     * <p>
-     * 使用 {@code headMap(value, isEqual)} 获取子视图，
-     * 再通过 {@code descendingMap()} 从大到小遍历（适合 ORDER BY DESC 场景）。
-     * </p>
+     * 
+     * 使用 headMap(value, isEqual) 获取子视图，
+     * 再通过 descendingMap() 从大到小遍历（适合 ORDER BY DESC 场景）。
+     * 
      *
      * @param value   比较上界
      * @param isEqual 是否包含等于 value 的边界
@@ -86,7 +85,7 @@ public class InMemoryOrderedIndex implements Index {
 
     /**
      * 大于扫描：返回所有 key &gt; value（或 &gt;=，取决于 isEqual）的条目。
-     * 使用 {@code tailMap(value, isEqual)} 获取子视图，升序遍历。
+     * 使用 tailMap(value, isEqual) 获取子视图，升序遍历。
      *
      * @param value   比较下界
      * @param isEqual 是否包含等于 value 的边界
@@ -100,10 +99,10 @@ public class InMemoryOrderedIndex implements Index {
 
     /**
      * 区间扫描：[low, high] 范围内的所有条目。
-     * <p>
-     * {@code subMap(low, leftEqual, high, rightEqual)} 精确控制左右边界开闭，
-     * 对应 SQL 的 {@code BETWEEN}、{@code col >= low AND col <= high} 等谓词。
-     * </p>
+     * 
+     * subMap(low, leftEqual, high, rightEqual) 精确控制左右边界开闭，
+     * 对应 SQL 的 BETWEEN、col >= low AND col <= high 等谓词。
+     * 
      *
      * @param low        区间下界
      * @param high       区间上界

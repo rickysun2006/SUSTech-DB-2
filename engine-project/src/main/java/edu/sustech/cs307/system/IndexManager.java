@@ -21,18 +21,16 @@ import java.util.Map;
 /**
  * 索引管理器——维护内存中的 B+ 树索引，与 DML 及元数据联动。
  *
- * <p><b>职责：</b></p>
- * <ul>
- *   <li>启动 / 快照恢复后 {@link #loadIndexes} 全表扫描重建索引</li>
- *   <li>CREATE/DROP INDEX 时更新 MetaManager 与内存 {@link #indexes} 映射</li>
- *   <li>INSERT/UPDATE 时 {@link #onInsert} / {@link #onUpdate} 同步索引项</li>
- *   <li>DROP TABLE/COLUMN 时级联删除相关索引</li>
- * </ul>
+ * 职责：
+ * 
+ *   启动 / 快照恢复后 #loadIndexes 全表扫描重建索引
+ *   CREATE/DROP INDEX 时更新 MetaManager 与内存 #indexes 映射
+ *   INSERT/UPDATE 时 #onInsert / #onUpdate 同步索引项
+ *   DROP TABLE/COLUMN 时级联删除相关索引
+ * 
  *
- * <p>索引键为列值，值为 {@link RID}（pageNum + slotNum），供 IndexScan 定位物理记录。</p>
- *
- * @see DBManager
- * @see BPlusTreeIndex
+ * 索引键为列值，值为 RID（pageNum + slotNum），供 IndexScan 定位物理记录。
+ * * 相关：DBManager（* @see BPlusTreeIndex）
  */
 public class IndexManager {
     private final DBManager dbManager;
@@ -110,6 +108,22 @@ public class IndexManager {
             }
             Value key = getKeyValue(table, columnNames, rowValues, indexMeta.columnName);
             index.insert(key, rid);
+        }
+    }
+
+    /** DELETE 时：从每个索引中移除对应键。 */
+    public void onDelete(String tableName, TabCol[] schema, Value[] values, RID rid) throws DBException {
+        TableMeta table = dbManager.getMetaManager().getTable(tableName);
+        if (table.getIndexes() == null || table.getIndexes().isEmpty()) {
+            return;
+        }
+        for (IndexMeta indexMeta : table.getIndexes().values()) {
+            BPlusTreeIndex index = indexes.get(indexMeta.indexName);
+            if (index == null) {
+                continue;
+            }
+            Value key = getKeyValueFromSchema(schema, values, indexMeta.columnName);
+            index.delete(key);
         }
     }
 

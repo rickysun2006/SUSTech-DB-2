@@ -7,29 +7,27 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * 逻辑更新算子，表示 SQL {@code UPDATE ... SET ... WHERE ...} 的数据修改操作。
- * <p>
- * <b>逻辑计划节点含义</b>：扫描目标表（子算子），对满足 WHERE 条件的行，
- * 将 {@code columns} 中指定的列更新为 {@code expressions} 中的新值。
- * 当前实现仅支持单列更新的 SET 子句（物理层会校验 {@code columns.size() == 1}）。
- * <p>
- * <b>在 LogicalPlanner 树中的位置</b>：
- * {@code handleUpdate} 构建的二元结构：
- * <pre>
+ * 逻辑更新算子，表示 SQL UPDATE ... SET ... WHERE ... 的数据修改操作。
+ * 
+ * 逻辑计划节点含义：扫描目标表（子算子），对满足 WHERE 条件的行，
+ * 将 columns 中指定的列更新为 expressions 中的新值。
+ * 当前实现仅支持单列更新的 SET 子句（物理层会校验 columns.size() == 1）。
+ * 
+ * 在 LogicalPlanner 树中的位置：
+ * handleUpdate 构建的二元结构：
+ * 
  *   LogicalUpdateOperator          ← 根
  *     └── LogicalTableScanOperator ← 子：全表扫描待更新表
- * </pre>
- * WHERE 谓词保存在 {@code expressions} 字段中（命名沿用历史代码），
- * 由物理 {@code UpdateOperator} 在扫描过程中过滤并写回。
- * <p>
- * <b>与 PhysicalPlanner 的对应</b>：
- * {@link edu.sustech.cs307.optimizer.PhysicalPlanner#handleUpdate} 先对子树生成
- * {@link edu.sustech.cs307.physicalOperator.SeqScanOperator}，再包装为
- * {@link edu.sustech.cs307.physicalOperator.UpdateOperator}，
+ * 
+ * WHERE 谓词保存在 expressions 字段中（命名沿用历史代码），
+ * 由物理 UpdateOperator 在扫描过程中过滤并写回。
+ * 
+ * 与 PhysicalPlanner 的对应：
+ * PhysicalPlanner#handleUpdate 先对子树生成
+ * SeqScanOperator，再包装为
+ * UpdateOperator，
  * 在迭代扫描时根据 WHERE 更新匹配行的列值并写回磁盘页。
- *
- * @see LogicalTableScanOperator
- * @see edu.sustech.cs307.optimizer.LogicalPlanner#handleUpdate
+ * * 相关：LogicalTableScanOperator（* @see edu.sustech.cs307.optimizer.LogicalPlanner#handleUpdate）
  */
 public class LogicalUpdateOperator extends LogicalOperator {
     /** 被更新的表名。 */
@@ -40,7 +38,7 @@ public class LogicalUpdateOperator extends LogicalOperator {
     private final Expression expressions;
 
     /**
-     * @param child        通常为 {@link LogicalTableScanOperator}
+     * @param child        通常为 LogicalTableScanOperator
      * @param tableName    表名
      * @param columns      SET 子句
      * @param expressions  WHERE 条件

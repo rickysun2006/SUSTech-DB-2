@@ -1,5 +1,7 @@
 package edu.sustech.cs307.physicalOperator;
 
+import java.util.ArrayList;
+
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.index.BPlusTreeIndex;
 import edu.sustech.cs307.meta.ColumnMeta;
@@ -12,45 +14,41 @@ import edu.sustech.cs307.tuple.TableTuple;
 import edu.sustech.cs307.tuple.Tuple;
 import edu.sustech.cs307.value.Value;
 
-import java.util.ArrayList;
-
 /**
  * B+ 树索引扫描物理算子，通过索引等值查找替代全表 SeqScan。
- * <p>
- * <b>Volcano 模型中的角色</b>：叶子算子，与 {@link SeqScanOperator} 地位相同——
+ * 
+ * 这个类是干什么的：最底层的算子（直接从表读数据），与 SeqScanOperator 地位相同——
  * 作为数据源向父算子（通常是 FilterOperator）提供行。
- * 区别在于：Begin 时调用 {@code BPlusTreeIndex.EqualTo(lookupValue)} 定位 RID，
- * 再经 RecordManager 读取对应记录，<b>最多输出一行</b>（当前实现为单键等值查找）。
- * </p>
- * <p>
- * <b>与上下游算子的关系</b>：
- * <ul>
- *   <li><b>上游</b>：无（直接访问索引 + 堆表）；</li>
- *   <li><b>下游</b>：FilterOperator（剩余 WHERE 条件）、ProjectOperator 等；</li>
- *   <li><b>逻辑对应</b>：{@code LogicalIndexScanOperator}，由 {@code IndexScanOptimizer} 在逻辑计划阶段
- *       将 TableScan+Filter 替换为 IndexScan，再由 {@code PhysicalPlanner.handleIndexScan} 实例化本类。</li>
- * </ul>
- * </p>
- * <p>
- * <b>执行路径</b>：
- * <pre>
+ * 区别在于：Begin 时调用 BPlusTreeIndex.EqualTo(lookupValue) 定位 RID，
+ * 再经 RecordManager 读取对应记录，最多输出一行（当前实现为单键等值查找）。
+ * 
+ * 
+ * 和其他算子的关系：
+ * 
+ *   上游：无（直接访问索引 + 堆表）；
+ *   下游：FilterOperator（剩余 WHERE 条件）、ProjectOperator 等；
+ *   逻辑对应：LogicalIndexScanOperator，由 IndexScanOptimizer 在逻辑计划阶段
+ *       将 TableScan+Filter 替换为 IndexScan，再由 PhysicalPlanner.handleIndexScan 实例化本类。
+ * 
+ * 
+ * 
+ * 执行路径：
+ * 
  * IndexScanOptimizer 识别 WHERE col = 常量 且 col 有索引
  *   → LogicalIndexScanOperator
  *     → BPlusTreeIndexScanOperator.Begin()
  *       → BPlusTreeIndex.EqualTo(value) → RID
  *       → RecordFileHandle.GetRecord(RID) → TableTuple
- * </pre>
- * </p>
- * <p>
- * <b>Task 对应关系</b>：
- * <ul>
- *   <li><b>Task 2 进阶</b>：查询优化器 IndexScan 规则；</li>
- *   <li><b>Task 3（索引）</b>：B+ 树等值查找是本算子的核心加速手段。</li>
- * </ul>
- * </p>
- *
- * @see BPlusTreeIndex
- * @see edu.sustech.cs307.optimizer.IndexScanOptimizer
+ * 
+ * 
+ * 
+ * 对应作业：
+ * 
+ *   Task 2 进阶：查询优化器 IndexScan 规则；
+ *   Task 3（索引）：B+ 树等值查找是本算子的核心加速手段。
+ * 
+ * 
+ * * 相关：BPlusTreeIndex（* @see edu.sustech.cs307.optimizer.IndexScanOptimizer）
  */
 public class BPlusTreeIndexScanOperator implements PhysicalOperator {
 
@@ -90,7 +88,7 @@ public class BPlusTreeIndexScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 探测：已打开、未消费且 currentTuple 非空时表示还有一行可读。
+     * 看还有没有下一行：已打开、未消费且 currentTuple 非空时表示还有一行可读。
      */
     @Override
     public boolean hasNext() {
@@ -98,10 +96,10 @@ public class BPlusTreeIndexScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 打开：索引查找 + 堆表读记录（主要 I/O 在此完成）。
-     * <p>
+     * 打开算子，开始执行：索引查找 + 堆表读记录（主要 I/O 在此完成）。
+     * 
      * 若索引不存在或 EqualTo 未找到 RID，则 currentTuple 为 null，后续 hasNext 返回 false。
-     * </p>
+     * 
      */
     @Override
     public void Begin() throws DBException {
@@ -125,7 +123,7 @@ public class BPlusTreeIndexScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 前进：标记唯一结果行已被消费（单结果迭代器语义）。
+     * 移到下一行：标记唯一结果行已被消费（单结果迭代器语义）。
      */
     @Override
     public void Next() {
@@ -133,7 +131,7 @@ public class BPlusTreeIndexScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 读取：返回索引查到的 TableTuple。
+     * 取出当前这一行：返回索引查到的 TableTuple。
      */
     @Override
     public Tuple Current() {
@@ -141,7 +139,7 @@ public class BPlusTreeIndexScanOperator implements PhysicalOperator {
     }
 
     /**
-     * Volcano 关闭：关闭堆表文件并重置状态。
+     * 关闭算子，释放资源：关闭堆表文件并重置状态。
      */
     @Override
     public void Close() {

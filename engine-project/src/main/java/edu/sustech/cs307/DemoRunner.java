@@ -25,37 +25,42 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * 答辩演示脚本批量执行器：按顺序跑 {@code demo/presentation.sql} 中的全部 SQL。
- * <p>
- * 【与 DBEntry 的区别】
- * <ul>
- *   <li>DBEntry：交互式 REPL，用户逐条输入 SQL。</li>
- *   <li>DemoRunner：非交互，从文件读入多条语句，适合彩排和冒烟测试。</li>
- * </ul>
- * <p>
- * 【用法】
- * <pre>
+ * 答辩演示脚本批量执行器：按顺序跑 demo/presentation.sql 中的全部 SQL。
+ * 
+ * 和 DBEntry 的区别：
+ * 
+ *   DBEntry：交互式 REPL，用户逐条输入 SQL。
+ *   DemoRunner：非交互，从文件读入多条语句，适合彩排和冒烟测试。
+ * 
+ * 
+ * 怎么用：
+ * 
  *   mvn -q compile exec:java -Dexec.mainClass=edu.sustech.cs307.DemoRunner
  *   demo/run_demo.sh   # 脚本通常带 --fresh 清空 CS307-DB 后重跑
- * </pre>
- * <p>
- * 默认会先 {@link #resetDatabase} 清空数据库目录，避免旧数据导致 TABLE_ALREADY_EXIST 等错误。
+ * 
+ * 
+ * 默认会先 #resetDatabase 清空数据库目录，避免旧数据导致 TABLE_ALREADY_EXIST 等错误。
  */
 public class DemoRunner {
     public static final String DB_NAME = DBEntry.DB_NAME;
+    public static final Path DEFENSE_SEED_FILE = Path.of("demo/defense_seed.sql");
 
     /**
-     * 入口：可选参数 {@code --no-fresh} 保留现有库；{@code --db path} 指定库目录；否则第一个非 -- 参数为 SQL 文件路径。
+     * 入口：可选参数 --no-fresh 保留现有库；--db path 指定库目录；--quiet 少打日志；
+     * 否则第一个非 -- 参数为 SQL 文件路径。
      */
     public static void main(String[] args) throws Exception {
         Logger.getConfiguration().formatPattern("{date: HH:mm:ss.SSS} {level}: {message}").activate();
         Path sqlFile = Path.of("demo/presentation.sql");
         Path dbRoot = Path.of(DB_NAME);
         boolean fresh = true;
+        boolean quiet = false;
         for (int i = 0; i < args.length; i++) {
             String arg = args[i];
             if ("--no-fresh".equals(arg)) {
                 fresh = false;
+            } else if ("--quiet".equals(arg)) {
+                quiet = true;
             } else if ("--db".equals(arg) && i + 1 < args.length) {
                 dbRoot = Path.of(args[++i]);
             } else if (!arg.startsWith("--")) {
@@ -67,29 +72,50 @@ public class DemoRunner {
             resetDatabase(dbRoot);
         }
 
-        // 初始化与 DBEntry 相同的子系统栈
+        int count = runScript(dbRoot, sqlFile, !quiet);
+        if (quiet) {
+            Logger.info("Defense seed loaded ({} statements).", count);
+        } else {
+            Logger.info("");
+            Logger.info("Demo script finished successfully ({} statements).", count);
+        }
+    }
+
+    /** 清空并灌入答辩固定种子数据（35 行 t + 3 行 dept，无 UPDATE/事务副作用）。 */
+    public static void bootstrapDefenseDatabase(Path dbRoot) throws Exception {
+        resetDatabase(dbRoot);
+        runScript(dbRoot, DEFENSE_SEED_FILE, false);
+    }
+
+    public static edu.sustech.cs307.system.DBManager createDbManager(Path dbRoot) throws DBException {
         Map<String, Integer> diskManagerMeta = new HashMap<>(DiskManager.read_disk_manager_meta());
         DiskManager diskManager = new DiskManager(dbRoot.toString(), diskManagerMeta);
         BufferPool bufferPool = new BufferPool(DBEntry.POOL_SIZE, diskManager);
         var recordManager = new edu.sustech.cs307.system.RecordManager(diskManager, bufferPool);
         MetaManager metaManager = new MetaManager(dbRoot.resolve("meta").toString());
-        var dbManager = new edu.sustech.cs307.system.DBManager(diskManager, bufferPool, recordManager, metaManager);
+        return new edu.sustech.cs307.system.DBManager(diskManager, bufferPool, recordManager, metaManager);
+    }
 
-        Logger.info("Running demo script: {}", sqlFile.toAbsolutePath());
+    public static int runScript(Path dbRoot, Path sqlFile, boolean verbose) throws Exception {
+        var dbManager = createDbManager(dbRoot);
+        if (verbose) {
+            Logger.info("Running demo script: {}", sqlFile.toAbsolutePath());
+        }
         List<String> statements = loadStatements(sqlFile);
         int index = 1;
         for (String sql : statements) {
-            Logger.info("");
-            Logger.info(">>> [{}] {}", index++, sql);
+            if (verbose) {
+                Logger.info("");
+                Logger.info(">>> [{}] {}", index++, sql);
+            }
             executeStatement(dbManager, sql);
         }
         dbManager.closeDBManager();
-        Logger.info("");
-        Logger.info("Demo script finished successfully ({} statements).", statements.size());
+        return statements.size();
     }
 
     /**
-     * 单条 SQL 的执行路径与 DBEntry 一致：LogicalPlanner → PhysicalPlanner → Volcano 迭代 → FlushAllPages。
+     * 单条 SQL 的执行路径与 DBEntry 一致：LogicalPlanner → PhysicalPlanner → 逐行执行 → FlushAllPages。
      * DDL 在 LogicalPlanner 内执行完毕，operator 为 null 时直接 return。
      */
     static void executeStatement(edu.sustech.cs307.system.DBManager dbManager, String sql) throws DBException {
@@ -113,7 +139,7 @@ public class DemoRunner {
     }
 
     /**
-     * 从 SQL 文件加载语句列表：按行读，跳过空行和 {@code --} 注释，以分号结尾切分语句。
+     * 从 SQL 文件加载语句列表：按行读，跳过空行和 -- 注释，以分号结尾切分语句。
      */
     public static List<String> loadStatements(Path sqlFile) throws IOException {
         String content = Files.readString(sqlFile);

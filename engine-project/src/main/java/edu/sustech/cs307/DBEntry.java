@@ -3,15 +3,10 @@ package edu.sustech.cs307;
 import edu.sustech.cs307.exception.DBException;
 import edu.sustech.cs307.logicalOperator.LogicalOperator;
 import edu.sustech.cs307.meta.ColumnMeta;
-import edu.sustech.cs307.meta.MetaManager;
 import edu.sustech.cs307.optimizer.LogicalPlanner;
 import edu.sustech.cs307.optimizer.PhysicalPlanner;
 import edu.sustech.cs307.physicalOperator.PhysicalOperator;
-import edu.sustech.cs307.storage.BufferPool;
-import edu.sustech.cs307.storage.DiskManager;
 import edu.sustech.cs307.system.DBManager;
-import edu.sustech.cs307.system.RecordManager;
-import edu.sustech.cs307.system.TransactionManager;
 import edu.sustech.cs307.tuple.Tuple;
 
 import org.apache.commons.lang3.StringUtils;
@@ -22,32 +17,25 @@ import org.pmw.tinylog.Logger;
 
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.HashMap;
-import java.util.Map;
+import java.nio.file.Path;
 
 /**
- * CS307 数据库引擎的交互式命令行入口（CLI）。
- * <p>
- * 【答辩要点 — 整体执行链路】
- * 用户输入一条 SQL 后，本类负责串联整条流水线：
- * <ol>
- *   <li><b>LogicalPlanner.resolveAndPlan</b>：解析 SQL，生成<b>逻辑算子树</b>（描述"做什么"，不涉及具体算法）。</li>
- *   <li><b>PhysicalPlanner.generateOperator</b>：把逻辑树递归翻译成<b>物理算子树</b>（描述"怎么做"，如 SeqScan / NestedLoopJoin）。</li>
- *   <li><b>Volcano 迭代器模型</b>：对物理根算子调用 Begin → 循环 (hasNext → Next → Current) → Close，
- *       由上层"拉取"下层元组，最终在本类格式化成表格输出。</li>
- *   <li><b>BufferPool.FlushAllPages</b>：每条 SQL 执行完后刷脏页，保证数据持久化到 CS307-DB/ 目录。</li>
- * </ol>
- * <p>
- * 【答辩要点 — 启动时初始化的子系统】
- * DiskManager（磁盘页读写）→ BufferPool（页缓存 + LRU 置换，Task 1）→
- * RecordManager（表数据文件）→ MetaManager（表/索引元数据 JSON）→ DBManager（统一门面，含 TransactionManager，Task 4）。
+ * 数据库命令行入口。你在终端里输入 SQL，这个类负责执行并打印结果。
+ *
+ * 一条 SQL 大致走这几步：
+ * 1. LogicalPlanner 解析 SQL，得到逻辑计划（要扫哪张表、要不要过滤等）
+ * 2. PhysicalPlanner 把逻辑计划变成可执行的算子（如扫表、连接、过滤）
+ * 3. 算子逐行输出结果，这里格式化成表格打印
+ * 4. 执行完后把改过的页写回磁盘（FlushAllPages）
+ *
+ * 启动时会依次创建：DiskManager → BufferPool → RecordManager → MetaManager → DBManager
  */
 public class DBEntry {
-    /** 数据库目录名，所有表数据与元数据存放在 {@code CS307-DB/} 下 */
+    /** 数据库目录名，所有表数据与元数据存放在 CS307-DB/ 下 */
     public static final String DB_NAME = "CS307-DB";
 
     /**
-     * 缓冲池可容纳的<b>帧（frame）数量</b>。
+     * 缓冲池可容纳的帧（frame）数量。
      * 每帧对应内存中一个 4KB 页缓存槽位。
      * 256 × 512 = 131072 帧，约 512MB（注释中的估算基于每页 4KB）。
      */
@@ -57,12 +45,13 @@ public class DBEntry {
     public static void printHelp() {
         Logger.info("Type 'exit' to exit the program.");
         Logger.info("Type 'help' to see this message again.");
+        Logger.info("Type 'reset' to reload defense seed (35 rows in t, baseline for steps 2-9).");
     }
 
     /**
      * 程序主入口：初始化存储与子系统，然后进入 REPL 循环读取 SQL。
-     * <p>
-     * 【答辩可讲】DDL（CREATE TABLE 等）在 LogicalPlanner 里直接执行 Executor 并返回 null，
+     * 
+     * 可以这样说：DDL（CREATE TABLE 等）在 LogicalPlanner 里直接执行 Executor 并返回 null，
      * 因此不会走到 PhysicalPlanner；只有 DML/SELECT 才会生成物理算子并迭代输出。
      */
     public static void main(String[] args) throws DBException {
@@ -72,13 +61,7 @@ public class DBEntry {
         Logger.info("Initializing...");
         DBManager dbManager = null;
         try {
-            // 从磁盘读取 DiskManager 元信息（各文件的页数等），再构造各子系统
-            Map<String, Integer> disk_manager_meta = new HashMap<>(DiskManager.read_disk_manager_meta());
-            DiskManager diskManager = new DiskManager(DB_NAME, disk_manager_meta);
-            BufferPool bufferPool = new BufferPool(POOL_SIZE, diskManager);
-            RecordManager recordManager = new RecordManager(diskManager, bufferPool);
-            MetaManager metaManager = new MetaManager(DB_NAME + "/meta");
-            dbManager = new DBManager(diskManager, bufferPool, recordManager, metaManager);
+            dbManager = DemoRunner.createDbManager(Path.of(DB_NAME));
         } catch (DBException e) {
             Logger.error(e.getMessage());
             Logger.error("An error occurred during initializing. Exiting....");
@@ -106,6 +89,17 @@ public class DBEntry {
                         continue;
                     } else if (sql.equalsIgnoreCase("help")) {
                         printHelp();
+                        continue;
+                    } else if (sql.equalsIgnoreCase("reset")) {
+                        try {
+                            dbManager.getBufferPool().FlushAllPages("");
+                            dbManager.closeDBManager();
+                            DemoRunner.bootstrapDefenseDatabase(Path.of(DB_NAME));
+                            dbManager = DemoRunner.createDbManager(Path.of(DB_NAME));
+                            Logger.info("Defense seed reloaded: t(35 rows), dept(3 rows). count(*)=31 baseline restored.");
+                        } catch (Exception e) {
+                            Logger.error("Reset failed: {}", e.getMessage());
+                        }
                         continue;
                     }
                 } catch (Exception e) {

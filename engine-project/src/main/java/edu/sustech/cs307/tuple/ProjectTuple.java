@@ -9,21 +9,20 @@ import java.util.List;
 
 /**
  * 投影元组（ProjectTuple）：表示 SELECT 投影操作后的列子集视图。
- * <p>
+ * 
  * Project 算子不改变行的“物理内容”，仅改变可见列集合：
- * 输入元组 {@code inputTuple} 可能包含 10 列，投影后 {@code schema} 只保留 3 列。
- * {@code ProjectTuple} 作为轻量包装器，将列访问请求转发给输入元组。
- * </p>
+ * 输入元组 inputTuple 可能包含 10 列，投影后 schema 只保留 3 列。
+ * ProjectTuple 作为轻量包装器，将列访问请求转发给输入元组。
+ * 
  *
  * <h3>列可见性规则</h3>
- * <p>
- * {@link #getValue(TabCol)} 仅在 {@code schema} 列表中存在的列才返回值，
+ * 
+ * #getValue(TabCol) 仅在 schema 列表中存在的列才返回值，
  * 不在投影列表中的列返回 null（对上层而言“不可见”）。
  * 表名匹配采用宽松策略：任一侧 tableName 为 null 视为匹配。
- * </p>
- *
- * @see AggregateTuple 聚合投影（含 GROUP BY 列 + 聚合列）
- * @see JoinTuple     JOIN 后的宽表，Project 在其上裁剪列
+ * 
+ * * 相关：AggregateTuple（聚合投影（含 GROUP BY 列 + 聚合列））
+ * 相关：JoinTuple（JOIN 后的宽表，Project 在其上裁剪列）
  */
 public class ProjectTuple extends Tuple {
     /** 投影后保留的列模式（SELECT 列表）。 */
