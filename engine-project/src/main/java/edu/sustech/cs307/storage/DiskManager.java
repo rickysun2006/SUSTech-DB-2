@@ -16,22 +16,47 @@ import java.util.Map;
 import org.pmw.tinylog.Logger;
 
 /**
- * 磁盘管理器类，用于管理文件的读写和元数据的存储。
- * 提供创建文件、读取页面、写入页面、分配页面和删除文件等功能。
- * 
- * <p>
- * 该类支持从磁盘读取和写入文件，并维护文件的页面信息。
- * </p>
+ * 磁盘管理器——负责数据库文件在磁盘上的物理读写与空间分配。
+ *
+ * <p><b>文件布局（答辩要点）：</b></p>
+ * <pre>
+ *   {DB_ROOT}/                          ← currentDir，数据库根目录
+ *     disk_manager_meta.json            ← 各文件的逻辑页数（page count）
+ *     {table_name}/
+ *       data                            ← 表数据文件，按 4KB 页顺序存储
+ *         [Page 0: offset=0]
+ *         [Page 1: offset=4096]
+ *         [Page 2: offset=8192]
+ *         ...
+ * </pre>
+ *
+ * <p><b>页寻址：</b>逻辑 page_id n 对应文件内字节偏移 {@code n × Page.DEFAULT_PAGE_SIZE}。
+ * {@link #filePages} 维护每个文件的当前页数，AllocatePage 时返回新 page_id 并递增计数。</p>
+ *
+ * <p><b>与 BufferPool 的分工：</b>DiskManager 只做裸 I/O；BufferPool 负责缓存、pin/unpin 与淘汰。
+ * ReadPage 将磁盘 4KB 读入 Page.data；FlushPage 将 Page.data 写回指定 offset。</p>
+ *
+ * @see BufferPool
+ * @see PagePosition
  */
 public class DiskManager {
+    /** 数据库根目录绝对/相对路径。 */
     private final String currentDir;
+    /**
+     * 文件 → 逻辑页数 的映射。
+     * 例如 "student/data" → 5 表示该文件已有 5 页（offset 0~16384）。
+     * 持久化到 disk_manager_meta.json。
+     */
     public Map<String, Integer> filePages;
 
+    /** 元数据文件名，记录各 data 文件的 page count。 */
     private static final String DISK_MANAGER_META = "disk_manager_meta.json";
 
+    /**
+     * 启动时从 JSON 加载 filePages 映射（静态工厂，供 DB 初始化使用）。
+     */
     public static Map<String, Integer> read_disk_manager_meta() throws DBException {
         Path path = Path.of(String.format("%s/%s", DBEntry.DB_NAME, DISK_MANAGER_META));
-        // read the meta file
         File META_FILE = new File(path.toString());
         if (!META_FILE.exists()) {
             Logger.info("File does not exist, creating a new one...");
@@ -53,16 +78,11 @@ public class DiskManager {
     }
 
     /**
-     * 将 DiskManager 的元数据转储到指定的元文件中。
-     *
-     * @param disk_manager 要转储元数据的 DiskManager 实例
-     * @throws DBException 如果在写入元数据时发生错误
+     * 将 filePages 映射持久化到 disk_manager_meta.json（closeDB / commit 时调用）。
      */
-
     public static void dump_disk_manager_meta(DiskManager disk_manager) throws DBException {
         Map<String, Integer> filePages = disk_manager.filePages;
         Path path = Path.of(disk_manager.currentDir, DISK_MANAGER_META);
-        // write the meta file
         File META_FILE = new File(path.toString());
         try (Writer writer = new FileWriter(META_FILE)) {
             ObjectMapper objectMapper = new ObjectMapper();
@@ -72,6 +92,9 @@ public class DiskManager {
         }
     }
 
+    /**
+     * 快照恢复后重新从磁盘读取 filePages 元数据，与恢复后的 data 文件保持一致。
+     */
     public void reloadFilePagesFromDisk() throws DBException {
         Path path = Path.of(currentDir, DISK_MANAGER_META);
         File metaFile = new File(path.toString());
@@ -100,16 +123,22 @@ public class DiskManager {
     }
 
     /**
-     * 从指定文件中读取一个页面的数据到给定的 Page 对象中。
+     * 从磁盘读取一个 4KB 页到内存 Page 对象。
      *
-     * @param page     要读取数据的 Page 对象，数据将被填充到 page.data 中。
-     * @param filename 要读取的文件名。
-     * @param offset   从文件中读取的起始偏移量。
-     * @param length   要读取的数据长度。
-     * @throws DBException 如果在读取过程中发生 I/O 错误或偏移量超出范围。
+     * <p><b>I/O 流程：</b></p>
+     * <ol>
+     *   <li>拼接路径：currentDir + "/" + filename</li>
+     *   <li>skip(offset) 定位到页起始位置</li>
+     *   <li>read(page.data.array()) 一次性读满 DEFAULT_PAGE_SIZE 字节</li>
+     *   <li>同步更新 page.position 的 filename 与 offset</li>
+     * </ol>
+     *
+     * @param page     目标 Page，数据写入 page.data
+     * @param filename 相对路径，如 "tablename/data"
+     * @param offset   页在文件内的字节偏移（page_id × 4096）
+     * @param length   读取长度（通常为 DEFAULT_PAGE_SIZE）
      */
     public void ReadPage(Page page, String filename, int offset, long length) throws DBException {
-        // 拼接实际文件路径
         String real_path = currentDir + "/" + filename;
         try (FileInputStream fis = new FileInputStream(real_path)) {
             long seeked = fis.skip(offset);
@@ -117,10 +146,9 @@ public class DiskManager {
                 throw new DBException(ExceptionTypes.BadIOError(
                         String.format("Seek out of range, offset: %d, length: %d", seeked, length)));
             }
-            // 直接将文件中一个页面大小的数据读取到 page.data 中
+            // 整页读入：page.data 为固定 4096 字节数组
             if (fis.read(page.data.array()) != Page.DEFAULT_PAGE_SIZE) {
-                // throw new DBException(ExceptionTypes.BadIOError(
-                // String.format("Bad file at offset: %d, length: %d", seeked, length)));
+                // 文件末尾不足一页时静默处理（新分配页可能尚未完全写入）
             }
             page.position.offset = offset;
             page.position.filename = filename;
@@ -130,32 +158,32 @@ public class DiskManager {
     }
 
     /**
-     * 将指定页面的数据刷新到磁盘。
+     * 将内存页写回磁盘（Flush / 脏页淘汰 / 新页初始化时使用）。
      *
-     * @param page 要刷新的页面对象，包含数据和位置信息。
-     * @throws DBException 如果在写入过程中发生输入输出错误。
+     * <p>使用 RandomAccessFile + FileChannel 随机定位写入，force(true) 保证 fsync 落盘。</p>
+     *
+     * @param page 含 data 与 position（filename + offset）的页对象
      */
     public void FlushPage(Page page) throws DBException {
-        // 拼接实际文件路径
         String real_path = currentDir + "/" + page.position.filename;
 
-        // 使用 RandomAccessFile 和 FileChannel 来定位并写入数据
         try (RandomAccessFile raf = new RandomAccessFile(real_path, "rw");
                 FileChannel channel = raf.getChannel()) {
-            // 定位到对应的文件偏移位置
+            // 定位到该页在文件中的起始偏移
             channel.position(page.position.offset);
-            // 使用 ByteBuffer.wrap 避免额外的数据拷贝
+            // 零拷贝 wrap：直接写 page.data 底层 byte[]
             ByteBuffer buffer = ByteBuffer.wrap(page.data.array());
             while (buffer.hasRemaining()) {
                 channel.write(buffer);
             }
-            // 强制刷新到磁盘
+            // 强制刷盘，保证事务持久性
             channel.force(true);
         } catch (IOException e) {
             throw new DBException(ExceptionTypes.BadIOError(e.getMessage()));
         }
     }
 
+    /** 返回指定 data 文件的字节长度（可用于边界检查）。 */
     public long GetFileSize(String filename) {
         String real_path = currentDir + "/" + filename;
         File file = new File(real_path);
@@ -163,20 +191,16 @@ public class DiskManager {
     }
 
     /**
-     * 创建一个新文件。
-     * 
-     * @param filename 文件名
-     * @throws DBException 如果文件创建失败或发生IO异常
-     * 
-     *                     该方法会检查指定路径下是否已存在同名文件。如果不存在，则会尝试创建该文件及其上级目录。
-     *                     如果创建过程中发生任何异常，将抛出DBException。
+     * 创建新的 data 文件并注册到 filePages（初始页数为 1，含文件头页 Page 0）。
+     *
+     * <p>RecordManager.CreateFile 会在此之后写入 Page 0 的 RecordFileHeader。</p>
      */
     public void CreateFile(String filename) throws DBException {
         String real_path = currentDir + "/" + filename;
         File file = new File(real_path);
         if (!file.exists()) {
             try {
-                // 如果上级目录不存在则创建
+                // 确保表目录等上级路径存在
                 File parent = file.getParentFile();
                 if (parent != null && !parent.exists()) {
                     parent.mkdirs();
@@ -184,6 +208,7 @@ public class DiskManager {
                 if (!file.createNewFile()) {
                     throw new DBException(ExceptionTypes.BadIOError("File creation failed: " + real_path));
                 }
+                // 新文件至少有 1 页（offset 0 的文件头页）
                 this.filePages.put(filename, 1);
             } catch (IOException e) {
                 throw new DBException(ExceptionTypes.BadIOError(e.getMessage()));
@@ -191,7 +216,14 @@ public class DiskManager {
         }
     }
 
-    // return file start;
+    /**
+     * 为指定文件分配一个新逻辑页，返回新页的 page_id（从 0 起计）。
+     *
+     * <p>例如当前 filePages["t/data"]=3，则返回 3 并将计数更新为 4；
+     * 对应磁盘 offset = 3 × 4096 = 12288。BufferPool.NewPage 负责实际扩展文件并写盘。</p>
+     *
+     * @return 新页的 page_id（逻辑页号）
+     */
     public Integer AllocatePage(String filename) throws DBException {
         Integer offset = this.filePages.get(filename);
         if (offset == null) {
@@ -201,6 +233,7 @@ public class DiskManager {
         return offset;
     }
 
+    /** 删除 data 文件并从 filePages 移除登记。 */
     public void DeleteFile(String filename) throws DBException {
         String real_path = currentDir + "/" + filename;
         File file = new File(real_path);

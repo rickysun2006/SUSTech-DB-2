@@ -3,44 +3,46 @@ package edu.sustech.cs307.record;
 import io.netty.buffer.ByteBuf;
 
 /**
- * BitMap 类用于管理位图的操作，包括初始化、设置、重置和查询位。
- * 位图使用字节数组表示，每个字节包含多个位。
+ * 页内 slot 位图（BitMap）工具类——用位标记每个 slot 的占用状态。
+ *
+ * <p><b>编码规则（答辩要点）：</b></p>
+ * <ul>
+ *   <li>每 8 个 slot 占 1 字节（{@link #BITMAP_WIDTH}=8）。</li>
+ *   <li>pos 所在字节 bucket = pos/8；位 mask = 0x80 &gt;&gt;&gt; (pos%8)（<b>高位对应低 slot 号</b>）。</li>
+ *   <li>set = OR mask；reset = AND ~mask；isSet 检测对应 bit。</li>
+ * </ul>
+ *
+ * <p>Insert 时用 {@link #firstBit}(false, ...) 找第一个空闲 slot；
+ * Delete 时用 {@link #reset} 释放 slot。</p>
+ *
+ * @see RecordFileHandle#InsertRecord
  */
 public class BitMap {
+    /** 每个字节表示 8 个 slot。 */
     private static final int BITMAP_WIDTH = 8;
+    /** 字节内最高位 mask（pos%8==0 时使用）。 */
     private static final int BITMAP_HIGHEST_BIT = 0x80;
 
-    // 从地址bm开始的size个字节全部置0
+    /** 将整个 bitmap 区域清零（新页初始化：全部 slot 空闲）。 */
     public static void init(ByteBuf bm) {
         bm.setZero(0, bm.capacity());
     }
 
-    // pos位 置1
+    /** 将 pos 号 slot 标记为占用（对应 bit 置 1）。 */
     public static void set(ByteBuf bm, int pos) {
         int bucket = getBucket(pos);
         byte bit = getBit(pos);
         bm.setByte(bucket, (byte) (bm.getByte(bucket) | bit));
     }
 
-    /**
-     * 重置指定位置的位图，将对应位置的位设置为0。
-     *
-     * @param bm  需要操作的 ByteBuf 对象
-     * @param pos 要重置的位的位置
-     */
+    /** 将 pos 号 slot 标记为空闲（对应 bit 置 0）。 */
     public static void reset(ByteBuf bm, int pos) {
         int bucket = getBucket(pos);
         byte bit = getBit(pos);
         bm.setByte(bucket, (byte) (bm.getByte(bucket) & ~bit));
     }
 
-    /**
-     * 检查位图中指定位置的位是否被设置。
-     *
-     * @param bm  需要检查的字节缓冲区
-     * @param pos 位图中要检查的位置
-     * @return 如果指定位置的位被设置，则返回 true；否则返回 false
-     */
+    /** 判断 pos 号 slot 是否已占用。 */
     public static boolean isSet(ByteBuf bm, int pos) {
         int bucket = getBucket(pos);
         byte bit = getBit(pos);
@@ -48,13 +50,9 @@ public class BitMap {
     }
 
     /**
-     * 查找在位图中下一个与给定值相同的位。
+     * 从 curr+1 起扫描，找下一个 bit 值等于 {@code bit} 的 slot 索引。
      *
-     * @param bit  要查找的位值（true 或 false）。
-     * @param bm   位图的 ByteBuf 对象。
-     * @param maxN 位图的最大索引。
-     * @param curr 当前索引，从下一个索引开始查找。
-     * @return 返回下一个与给定位值相同的索引，如果未找到则返回 maxN。
+     * @return 找到则返回索引；否则返回 maxN
      */
     public static int nextBit(boolean bit, ByteBuf bm, int maxN, int curr) {
         for (int i = curr + 1; i < maxN; i++) {
@@ -66,33 +64,19 @@ public class BitMap {
     }
 
     /**
-     * 返回在位图中第一个匹配的位的索引。
-     *
-     * @param bit  要查找的位值（true 或 false）。
-     * @param bm   位图的 ByteBuf 对象。
-     * @param maxN 搜索的最大索引值。
-     * @return 第一个匹配的位的索引，如果未找到则返回 -1。
+     * 找第一个 bit 值等于 {@code bit} 的 slot。
+     * Insert 时传 bit=false 即找第一个空闲 slot。
      */
     public static int firstBit(boolean bit, ByteBuf bm, int maxN) {
         return nextBit(bit, bm, maxN, -1);
     }
 
-    /**
-     * 根据给定的位置计算对应的桶索引。
-     *
-     * @param pos 位置值
-     * @return 对应的桶索引
-     */
+    /** slot 索引 → 字节下标。 */
     private static int getBucket(int pos) {
         return pos / BITMAP_WIDTH;
     }
 
-    /**
-     * 获取指定位置的位图中的位值。
-     *
-     * @param pos 位图中的位置，必须为非负整数。
-     * @return 指定位置的位值，返回值为1表示该位置为1，返回值为0表示该位置为0。
-     */
+    /** slot 索引 → 字节内的位 mask（MSB 对应 slot 0,8,16...）。 */
     private static byte getBit(int pos) {
         return (byte) (BITMAP_HIGHEST_BIT >>> (pos % BITMAP_WIDTH));
     }

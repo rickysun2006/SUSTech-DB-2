@@ -37,7 +37,33 @@ import net.sf.jsqlparser.expression.operators.relational.ExpressionList;
 import net.sf.jsqlparser.expression.operators.relational.ParenthesedExpressionList;
 import net.sf.jsqlparser.statement.select.Values;
 
+/**
+ * 物理计划器：把<b>逻辑算子树</b>递归翻译成<b>物理算子树</b>（PhysicalOperator）。
+ * <p>
+ * 【答辩核心 — 与 LogicalPlanner 的关系】
+ * LogicalPlanner 回答"扫哪张表、过滤什么"；PhysicalPlanner 回答"用 SeqScan 还是 IndexScan、
+ * Join 用 NestedLoop 还是 HashJoin"。本引擎当前映射关系：
+ * <ul>
+ *   <li>LogicalTableScan → {@link SeqScanOperator}</li>
+ *   <li>LogicalIndexScan → {@link BPlusTreeIndexScanOperator}</li>
+ *   <li>LogicalFilter → 先递归子树，再包一层 {@link FilterOperator}</li>
+ *   <li>LogicalJoin → {@link NestedLoopJoinOperator} + 外层 {@link FilterOperator}（ON 条件）</li>
+ *   <li>LogicalProject → {@link ProjectOperator}</li>
+ *   <li>LogicalAggregate → {@link edu.sustech.cs307.physicalOperator.AggregateOperator}</li>
+ *   <li>LogicalSort → {@link SortOperator}</li>
+ *   <li>LogicalInsert / LogicalUpdate → {@link InsertOperator} / {@link UpdateOperator}</li>
+ * </ul>
+ * <p>
+ * 【答辩核心 — 递归生成模式】
+ * {@code generateOperator} 对当前逻辑节点做 instanceof 分派；一元算子（Filter/Project/Sort）
+ * 先 {@code generateOperator(child)} 得到输入物理子树，再包装本层物理算子。
+ * 这与 Volcano 模型一致：物理树结构与逻辑树同形，执行时自顶向下 pull。
+ */
 public class PhysicalPlanner {
+
+    /**
+     * 逻辑树根 → 物理树根。不支持的逻辑节点类型会抛 UnsupportedOperator。
+     */
     public static PhysicalOperator generateOperator(DBManager dbManager, LogicalOperator logicalOp) throws DBException {
         if (logicalOp instanceof LogicalTableScanOperator tableScanOperator) {
             return handleTableScan(dbManager, tableScanOperator);
@@ -57,18 +83,21 @@ public class PhysicalPlanner {
             return handleInsert(dbManager, insertOperator);
         } else if (logicalOp instanceof LogicalUpdateOperator updateOperator) {
             return handleUpdate(dbManager, updateOperator);
-        }
-
-        else {
+        } else {
             throw new DBException(ExceptionTypes.UnsupportedOperator(logicalOp.getClass().getSimpleName()));
         }
     }
 
+    /** 全表顺序扫描：读 CS307-DB/tablename/data，逐页逐 slot 扫 BitMap */
     private static PhysicalOperator handleTableScan(DBManager dbManager, LogicalTableScanOperator logicalTableScanOp) {
         String tableName = logicalTableScanOp.getTableName();
         return new SeqScanOperator(tableName, dbManager);
     }
 
+    /**
+     * B+ 树等值索引扫描：IndexScanOptimizer 优化后的路径。
+     * 通过索引找到 RID，再经 RecordManager 取回完整行。
+     */
     private static PhysicalOperator handleIndexScan(DBManager dbManager,
                                                     LogicalIndexScanOperator logicalIndexScanOp) {
         return new BPlusTreeIndexScanOperator(
@@ -78,12 +107,22 @@ public class PhysicalPlanner {
                 dbManager);
     }
 
+    /**
+     * Filter 物理化：递归生成子算子，再包 FilterOperator。
+     * WHERE 谓词在 Next() 中由 ExpressionEvaluator 对 Current() 的 Tuple 求值。
+     */
     private static PhysicalOperator handleFilter(DBManager dbManager, LogicalFilterOperator logicalFilterOp)
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalFilterOp.getChild());
         return new FilterOperator(inputOp, logicalFilterOp.getWhereExpr(), dbManager);
     }
 
+    /**
+     * Join 物理化：Nested Loop Join + ON 条件 Filter。
+     * <p>
+     * 【答辩可讲】NLJ 产生候选连接行，Join 的 ON 表达式交给外层 FilterOperator 过滤，
+     * 而不是写死在 NLJ 内部——这样 Filter 逻辑复用 ExpressionEvaluator。
+     */
     private static PhysicalOperator handleJoin(DBManager dbManager, LogicalJoinOperator logicalJoinOp)
             throws DBException {
         PhysicalOperator leftOp = generateOperator(dbManager, logicalJoinOp.getLeftInput());
@@ -96,12 +135,14 @@ public class PhysicalPlanner {
         return finalOp;
     }
 
+    /** Project：递归子树 + 列投影，不改变行数只改变列集 */
     private static PhysicalOperator handleProject(DBManager dbManager, LogicalProjectOperator logicalProjectOp)
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalProjectOp.getChild());
         return new ProjectOperator(inputOp, logicalProjectOp.getOutputSchema());
     }
 
+    /** Aggregate：物化算子，Begin 阶段通常读完全部输入再分组聚合 */
     private static PhysicalOperator handleAggregate(DBManager dbManager, edu.sustech.cs307.logicalOperator.LogicalAggregateOperator logicalAggOp)
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalAggOp.getChild());
@@ -112,6 +153,7 @@ public class PhysicalPlanner {
                 logicalAggOp.getOutputSchema());
     }
 
+    /** Sort：Blocking 算子，Begin 时读入全部输入再排序 */
     private static PhysicalOperator handleSort(DBManager dbManager, LogicalSortOperator logicalSortOp)
             throws DBException {
         PhysicalOperator inputOp = generateOperator(dbManager, logicalSortOp.getChild());
@@ -119,21 +161,19 @@ public class PhysicalPlanner {
     }
 
     /**
-     * 处理将逻辑插入操作转换为物理插入运算符的过程
-     * 
-     * @param dbManager       提供数据库操作访问的数据库管理器实例
-     * @param logicalInsertOp 需要被转换的逻辑插入运算符
-     * @return 准备好执行的物理插入运算符
-     * @throws DBException 如果存在列不匹配、类型不匹配或无效SQL语法时抛出
+     * INSERT 物理化：校验列名/类型/数量，把 VALUES 字面量转为 Value 列表，构造 InsertOperator。
+     * InsertOperator 在 Begin() 中执行真正的插入与索引维护。
+     *
+     * @throws DBException 列数不匹配、列名顺序错误、类型不匹配等
      */
     @SuppressWarnings("deprecation") // for ExpressionList<?>::getExpressions
     private static PhysicalOperator handleInsert(DBManager dbManager, LogicalInsertOperator logicalInsertOp)
             throws DBException {
         var tableMeta = dbManager.getMetaManager().getTable(logicalInsertOp.tableName);
-        // Process columns
+
+        // 解析 INSERT 指定的列名列表；若省略则按表定义顺序使用全部列
         List<String> columns = new ArrayList<>();
         if (logicalInsertOp.columns != null) {
-            // the length must equal to the number of columns in the table
             if (tableMeta.columns.size() != logicalInsertOp.columns.size()) {
                 throw new DBException(ExceptionTypes.InsertColumnSizeMismatch());
             }
@@ -147,21 +187,20 @@ public class PhysicalPlanner {
                 }
                 columns.add(colName);
             }
-
         } else {
-            // If no columns specified, use all table columns in order
             for (ColumnMeta columnMeta : tableMeta.columns_list) {
                 columns.add(columnMeta.name);
             }
         }
+
         if (!(logicalInsertOp.values instanceof Values)) {
             throw new DBException(ExceptionTypes.InvalidSQL("INSERT", "Values must be an expression list"));
         }
         ExpressionList<?> valuesList = ((Values) logicalInsertOp.values).getExpressions();
         if (columns.size() != valuesList.size()) {
+            // 支持多行 INSERT：VALUES (...), (...), ...
             var element = valuesList.get(0);
             if (element instanceof ParenthesedExpressionList<?> parenthesed) {
-                // check the children reexpressions
                 for (Expression expr : valuesList) {
                     if (expr instanceof ParenthesedExpressionList<?> expressionList) {
                         if (expressionList.getExpressions().size() != columns.size()) {
@@ -178,14 +217,12 @@ public class PhysicalPlanner {
 
         List<Value> values = new ArrayList<>();
         parseValue(values, valuesList, tableMeta);
-        // will always be same size tuple
-
-        // check the
 
         return new InsertOperator(logicalInsertOp.tableName, columns,
                 values, dbManager);
     }
 
+    /** 递归解析 VALUES 中的字面量为 Value，并与 ColumnMeta.type 做类型检查 */
     @SuppressWarnings("deprecation")
     private static void parseValue(List<Value> values, ExpressionList<?> valuesList, TableMeta tableMeta)
             throws DBException {
@@ -218,9 +255,11 @@ public class PhysicalPlanner {
         }
     }
 
-
+    /**
+     * UPDATE 物理化：子树 SeqScan 全表 + UpdateOperator。
+     * 当前实现限制：仅支持单列 SET（columns.size() == 1）。
+     */
     private static PhysicalOperator handleUpdate(DBManager dbManager, LogicalUpdateOperator logicalUpdateOp) throws DBException {
-        // TODO: Implement handleUpdate
         PhysicalOperator scanner = generateOperator(dbManager, logicalUpdateOp.getChild());
         if (logicalUpdateOp.getColumns().size() != 1 ) {
             throw new DBException(ExceptionTypes.InvalidSQL("INSERT", "Unsupported expression list"));

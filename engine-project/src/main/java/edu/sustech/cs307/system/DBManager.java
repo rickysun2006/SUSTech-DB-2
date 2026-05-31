@@ -23,14 +23,53 @@ import edu.sustech.cs307.storage.replacer.PageReplacer;
 import edu.sustech.cs307.value.Value;
 import edu.sustech.cs307.value.ValueType;
 
+/**
+ * 数据库管理器（DBManager）——整个引擎的<b>门面（Facade）</b>，统一协调各子系统。
+ *
+ * <p><b>子系统组成（答辩架构图）：</b></p>
+ * <pre>
+ *                    DBManager
+ *                        │
+ *     ┌──────────────────┼──────────────────┐
+ *     │                  │                  │
+ * MetaManager      DiskManager         BufferPool
+ * (表/列/索引元数据)  (磁盘 I/O)      (页缓存+LRU/Clock)
+ *     │                  │                  │
+ *     └──────── RecordManager ──────────────┘
+ *              (表 data 文件+记录)
+ *                        │
+ *              TransactionManager (Task 4 快照事务)
+ *                        │
+ *                 IndexManager (B+ 树索引)
+ * </pre>
+ *
+ * <p><b>典型调用链：</b></p>
+ * <ul>
+ *   <li>createTable → MetaManager.createTable + RecordManager.CreateFile</li>
+ *   <li>INSERT → RecordFileHandle.InsertRecord + IndexManager.onInsert</li>
+ *   <li>BEGIN/COMMIT → TransactionManager → persistRuntimeState / restoreFromSnapshot</li>
+ *   <li>closeDBManager → FlushAllPages + dump_disk_manager_meta + saveToJson</li>
+ * </ul>
+ *
+ * @see TransactionManager
+ * @see RecordManager
+ * @see BufferPool
+ * @see DiskManager
+ */
 public class DBManager {
+    /** 表结构、列、索引等逻辑元数据。 */
     private final MetaManager metaManager;
-    /* --- --- --- */
+    /** 磁盘文件读写与页分配。 */
     private final DiskManager diskManager;
+    /** 内存页缓存（pin/unpin、LRU 淘汰）。 */
     private final BufferPool bufferPool;
+    /** 表 data 文件的记录级操作。 */
     private final RecordManager recordManager;
+    /** 基于快照的事务控制（Task 4）。 */
     private TransactionManager transactionManager;
+    /** 替换策略工厂，默认 ClockReplacer。 */
     private final IntFunction<PageReplacer> replacerFactory;
+    /** B+ 树索引管理与维护。 */
     private final IndexManager indexManager;
 
     public DBManager(DiskManager diskManager, BufferPool bufferPool, RecordManager recordManager,
@@ -88,12 +127,7 @@ public class DBManager {
         return file.exists() && file.isDirectory();
     }
 
-    /**
-     * Displays a formatted table listing all available tables in the database.
-     * The output is presented in a bordered ASCII table format with centered table
-     * names.
-     * Each table name is displayed in a separate row within the ASCII borders.
-     */
+    /** 在日志中列出所有表名。 */
     public void showTables() {
         Logger.info("Tables");
         Logger.info("---------------------------");
@@ -103,13 +137,14 @@ public class DBManager {
         Logger.info("---------------------------");
     }
 
+    /** 打印指定表的列名与类型（DESC TABLE）。 */
     public void descTable(String table_name) {
         try {
             TableMeta tableMeta = metaManager.getTable(table_name);
             Logger.info("| Field | Type |");
             Logger.info("-----------------");
             for (ColumnMeta col : tableMeta.columns_list) {
-                String typeStr = col.type.toString().toLowerCase(); // Assuming ValueType enum name matches mostly
+                String typeStr = col.type.toString().toLowerCase();
                 if (typeStr.equals("integer")) typeStr = "int";
                 Logger.info(String.format("| %-5s | %-4s |", col.name, typeStr));
             }
@@ -120,13 +155,10 @@ public class DBManager {
     }
 
     /**
-     * Creates a new table in the database with specified name and column metadata.
-     * This method sets up both the table metadata and the physical storage
-     * structure.
+     * 创建新表：同时建立逻辑元数据与物理 storage。
      *
-     * @param table_name The name of the table to be created
-     * @param columns    List of column metadata defining the table structure
-     * @throws DBException If there is an error during table creation
+     * <p>流程：MetaManager.createTable → 创建表目录 → 计算 record_size（各列 len 之和）
+     * → RecordManager.CreateFile 初始化 data 文件。</p>
      */
     public void createTable(String table_name, ArrayList<ColumnMeta> columns) throws DBException {
         TableMeta tableMeta = new TableMeta(
@@ -146,12 +178,7 @@ public class DBManager {
     }
 
     /**
-     * Drops a table from the database by removing its metadata and associated
-     * files.
-     *
-     * @param table_name The name of the table to be dropped
-     * @throws DBException If the table directory does not exist or encounters IO
-     *                     errors during deletion
+     * 删除表：drop 索引 → drop 元数据 → 清缓冲池缓存 → 递归删表目录。
      */
     public void dropTable(String table_name) throws DBException {
         indexManager.dropIndexesForTable(table_name);
@@ -167,15 +194,7 @@ public class DBManager {
         Logger.info("Successfully dropped table: {}", table_name);
     }
 
-    /**
-     * Recursively deletes a directory and all its contents.
-     * If the given file is a directory, it first deletes all its entries
-     * recursively.
-     * Finally deletes the file/directory itself.
-     *
-     * @param file The file or directory to be deleted
-     * @throws IOException If deletion of any file or directory fails
-     */
+    /** 递归删除目录及其全部内容。 */
     private void deleteDirectory(File file) throws DBException {
         if (file.isDirectory()) {
             File[] entries = file.listFiles();
@@ -190,29 +209,20 @@ public class DBManager {
         }
     }
 
-    /**
-     * Checks if a table exists in the database.
-     *
-     * @param table the name of the table to check
-     * @return true if the table exists, false otherwise
-     */
     public boolean isTableExists(String table) {
         return metaManager.getTableNames().contains(table);
     }
 
     /**
-     * Closes the database manager and performs cleanup operations.
-     * This method flushes all pages in the buffer pool, dumps disk manager
-     * metadata,
-     * and saves meta manager state to JSON format.
-     *
-     * @throws DBException if an error occurs during the closing process
+     * 关闭数据库：刷全部脏页 → 持久化 disk_manager_meta → 保存 meta JSON。
      */
     public void closeDBManager() throws DBException {
         this.bufferPool.FlushAllPages(null);
         DiskManager.dump_disk_manager_meta(this.diskManager);
         this.metaManager.saveToJson();
     }
+
+    // ---- 事务 API（委托 TransactionManager）----
 
     public void beginTransaction() throws DBException {
         transactionManager.begin();
@@ -238,6 +248,17 @@ public class DBManager {
         transactionManager.releaseSavepoint(savepointName);
     }
 
+    /**
+     * 从快照目录恢复整库状态（ROLLBACK / ROLLBACK TO SAVEPOINT 的核心）。
+     *
+     * <p><b>恢复步骤：</b></p>
+     * <ol>
+     *   <li>bufferPool.clearAllPages() — 丢弃所有内存缓存</li>
+     *   <li>清空 DB 根目录内容</li>
+     *   <li>将 snapshotDir 复制回 DB 根目录</li>
+     *   <li>reload filePages 元数据、meta JSON、重建内存索引</li>
+     * </ol>
+     */
     public void restoreFromSnapshot(Path snapshotDir) throws DBException {
         bufferPool.clearAllPages();
         Path dbRoot = Path.of(diskManager.getCurrentDir());
@@ -298,22 +319,30 @@ public class DBManager {
         };
     }
 
+    /** 更新 data 文件头中的 record_size（ALTER TABLE 增删列后）。 */
     private void updateRecordSize(String tableName, int recordSize) throws DBException {
         try {
             RecordFileHandle fileHandle = recordManager.OpenFile(tableName);
             fileHandle.getFileHeader().setRecordSize(recordSize);
             recordManager.CloseFile(fileHandle);
         } catch (DBException ignored) {
-            // Table data file may not exist yet.
+            // 表 data 文件可能尚未创建
         }
     }
 
+    /**
+     * 持久化运行时状态——COMMIT 前与创建快照前调用。
+     *
+     * <p>刷缓冲池全部页 + dump disk_manager_meta + 保存 meta JSON，
+     * 保证快照/提交时磁盘与内存元数据一致。</p>
+     */
     public void persistRuntimeState() throws DBException {
         this.bufferPool.FlushAllPages("");
         DiskManager.dump_disk_manager_meta(this.diskManager);
         this.metaManager.saveToJson();
     }
 
+    /** 删除目录下所有直接子项（保留根目录本身）。 */
     private void deleteDirectoryContents(Path root) throws DBException {
         if (!Files.exists(root)) {
             return;
@@ -342,6 +371,7 @@ public class DBManager {
         }
     }
 
+    /** 递归复制目录树（快照创建/恢复共用逻辑）。 */
     private void copyDirectoryContents(Path sourceRoot, Path targetRoot) throws IOException {
         if (!Files.exists(sourceRoot)) {
             Files.createDirectories(targetRoot);

@@ -8,32 +8,82 @@ import java.util.LinkedList;
 import java.util.List;
 import java.util.Queue;
 
+/**
+ * 通用 B+ 树（B+ Tree）有序索引数据结构。
+ * <p>
+ * B+ 树是数据库索引的经典实现，本引擎在 {@link edu.sustech.cs307.index.BPlusTreeIndex} 中
+ * 以 {@code BPlusTree<ValueComparable, RID>} 的形式使用它，将索引列值映射到堆表记录地址。
+ * </p>
+ *
+ * <h3>B+ 树结构（答辩要点）</h3>
+ * <pre>
+ *                    [ InternalNode: 分隔键 keys + 子指针 children ]
+ *                   /          |          \
+ *     [ LeafNode: k1→v1, k2→v2 ] ↔ [ LeafNode: k3→v3, ... ] ↔ ...   ← 叶子链表
+ * </pre>
+ * <ul>
+ *   <li><b>内部节点（InternalNode）</b>：仅存储路由键和子节点指针，不存数据值；
+ *       键用于二分查找定位应下沉的子树。</li>
+ *   <li><b>叶子节点（LeafNode）</b>：存储 (key, value) 对，键有序排列；
+ *       叶子间通过 {@code next} 指针形成链表，支持高效范围扫描。</li>
+ *   <li><b>分支因子（branchingFactor）</b>：默认 128，控制节点容量。
+ *       内部节点最多 branchingFactor 个子指针；叶子最多 branchingFactor-1 个键值对。</li>
+ * </ul>
+ *
+ * <h3>核心操作复杂度</h3>
+ * <ul>
+ *   <li>查找 search：O(log n)，从根到叶子的二分下沉</li>
+ *   <li>插入 insert：O(log n)，可能触发叶子/内部节点 split 及根分裂</li>
+ *   <li>删除 delete：O(log n)，可能触发 underflow 后的 merge 与根收缩</li>
+ *   <li>范围查询 searchRange：O(log n + k)，定位起始叶子后沿链表顺序收集 k 个结果</li>
+ * </ul>
+ *
+ * <h3>分裂与合并策略</h3>
+ * <ul>
+ *   <li>叶子 split：后半段键值对移入新兄弟叶子，更新 next 链表指针</li>
+ *   <li>内部 split：中间键上推至父节点，后半段子树移入新兄弟</li>
+ *   <li>underflow merge：与左/右兄弟合并，必要时从父节点删除分隔键</li>
+ * </ul>
+ *
+ * @param <K> 键类型，须实现 {@link Comparable}（本引擎中为 {@link edu.sustech.cs307.index.ValueComparable}）
+ * @param <V> 值类型（本引擎中为 {@link edu.sustech.cs307.record.RID}）
+ * @see edu.sustech.cs307.index.BPlusTreeIndex 索引适配层
+ */
 public class BPlusTree<K extends Comparable<? super K>, V> {
 
+	/**
+	 * 范围查询的边界策略：开区间（EXCLUSIVE）或闭区间（INCLUSIVE）。
+	 * 用于 {@link #searchRange} 精确控制 {@code (key1, key2)} 的左右端点是否包含。
+	 */
 	public static enum RangePolicy {
-		EXCLUSIVE, INCLUSIVE
+		/** 不包含边界值：{@code key > key1 AND key < key2} */
+		EXCLUSIVE,
+		/** 包含边界值：{@code key >= key1 AND key <= key2} */
+		INCLUSIVE
 	}
 
-	/**
-	 * The branching factor used when none specified in constructor.
-	 */
+	/** 未指定分支因子时使用的默认值（128）。 */
 	private static final int DEFAULT_BRANCHING_FACTOR = 128;
 
 	/**
-	 * The branching factor for the B+ tree, that measures the capacity of nodes
-	 * (i.e., the number of children nodes) for internal nodes in the tree.
+	 * 分支因子：衡量内部节点的子指针数量上限，以及叶子节点的键值对数量上限。
+	 * 较大的分支因子减少树高，但增加节点内二分查找和分裂/合并的开销。
 	 */
 	private int branchingFactor;
 
-	/**
-	 * The root node of the B+ tree.
-	 */
+	/** B+ 树的根节点；初始为空的 LeafNode，分裂后可能升级为 InternalNode。 */
 	private Node root;
 
+	/** 使用默认分支因子 128 创建空 B+ 树（初始根为叶子节点）。 */
 	public BPlusTree() {
 		this(DEFAULT_BRANCHING_FACTOR);
 	}
 
+	/**
+	 * 指定分支因子创建空 B+ 树。
+	 *
+	 * @param branchingFactor 分支因子，必须 &gt; 2
+	 */
 	public BPlusTree(int branchingFactor) {
 		if (branchingFactor <= 2)
 			throw new IllegalArgumentException("Illegal branching factor: "
@@ -107,6 +157,10 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		root.deleteValue(key);
 	}
 
+	/**
+	 * 按层（BFS）打印 B+ 树结构，每层一行，用于调试与答辩演示。
+	 * 格式：{@code {keys}, {keys}, ...}\n{下一层}...
+	 */
 	public String toString() {
 		Queue<List<Node>> queue = new LinkedList<List<Node>>();
 		queue.add(Arrays.asList(root));
@@ -137,7 +191,12 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		return sb.toString();
 	}
 
+	/**
+	 * B+ 树节点抽象基类（内部节点与叶子节点的公共接口）。
+	 * 所有节点维护有序的 {@code keys} 列表，支持查找、插入、删除、分裂、合并及范围查询。
+	 */
 	private abstract class Node {
+		/** 节点内的有序键列表（内部节点为路由键，叶子节点为索引键）。 */
 		List<K> keys;
 
 		int keyNumber() {
@@ -168,7 +227,13 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		}
 	}
 
+	/**
+	 * 内部节点：仅存分隔键和子节点指针，不存实际数据值。
+	 * 查找时通过 {@link #getChild(K)} 二分定位应下沉的子树；
+	 * 插入/删除可能导致子节点 overflow/underflow，触发 split/merge 及根升级。
+	 */
 	private class InternalNode extends Node {
+		/** 与 keys 对齐的子节点指针列表；children.size() == keys.size() + 1。 */
 		List<Node> children;
 
 		InternalNode() {
@@ -264,6 +329,11 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 			return children.size() < (branchingFactor + 1) / 2;
 		}
 
+		/**
+		 * 根据查找键定位应下沉的子节点（内部节点的核心路由逻辑）。
+		 * 使用二分查找：若 key 命中 keys[i]，则走 children[i+1]（右子树）；
+		 * 否则走 {@code -loc-1} 位置的子指针。
+		 */
 		Node getChild(K key) {
 			int loc = Collections.binarySearch(keys, key);
 			int childIndex = loc >= 0 ? loc + 1 : -loc - 1;
@@ -308,8 +378,15 @@ public class BPlusTree<K extends Comparable<? super K>, V> {
 		}
 	}
 
+	/**
+	 * 叶子节点：存储 (key, value) 数据对，是 B+ 树中唯一持有实际值的节点。
+	 * 所有叶子通过 {@code next} 指针形成有序链表，使范围扫描只需 O(k) 顺序遍历。
+	 * 插入时若键已存在则覆盖 value（支持索引键更新）。
+	 */
 	private class LeafNode extends Node {
+		/** 与 keys 一一对应的数据值列表（本引擎中为 RID）。 */
 		List<V> values;
+		/** 指向下一个叶子节点的链表指针，用于范围扫描。 */
 		LeafNode next;
 
 		LeafNode() {

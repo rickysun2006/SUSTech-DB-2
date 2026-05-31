@@ -8,30 +8,36 @@ import edu.sustech.cs307.storage.PagePosition;
 import io.netty.buffer.ByteBuf;
 
 /**
- * 记录文件处理类，负责管理记录文件的读取、插入、删除和更新操作。
- * 
- * <p>
- * 该类使用 DiskManager 和 BufferPool 来处理文件的页和缓冲区，提供对记录的基本操作。
- * </p>
- * 
- * <p>
- * 主要功能包括：
- * </p>
- * <ul>
- * <li>读取文件头信息以获取页面数量</li>
- * <li>插入新记录并管理空闲页面</li>
- * <li>删除和更新现有记录</li>
- * <li>根据记录 ID 获取记录</li>
- * </ul>
- * 
- * <p>
- * 异常处理：在操作过程中，如果遇到文件损坏或页面超出范围等情况，将抛出 DBException 或 RuntimeException。
- * </p>
+ * 记录文件句柄——对单张表 {@code tablename/data} 文件的操作入口。
+ *
+ * <p><b>单页内存布局（答辩必考）：</b></p>
+ * <pre>
+ *   ┌──────────────────────────────────────────── 4096 B ────┐
+ *   │ RecordPageHeader (8B): next_free_page | num_records   │
+ *   ├────────────────────────────────────────────────────────┤
+ *   │ BitMap (bitMapSize B): 每位对应一个 slot，1=占用 0=空闲 │
+ *   ├────────────────────────────────────────────────────────┤
+ *   │ Slot 0 │ Slot 1 │ ... │ Slot (N-1)                     │
+ *   │ 每条 record_size 字节，定长存储                         │
+ *   └────────────────────────────────────────────────────────┘
+ * </pre>
+ *
+ * <p><b>空闲页管理：</b>fileHeader.firstFreePage 指向链表头；每页 pageHdr.nextFreePageNo
+ * 链接下一个有空闲 slot 的页。Insert 时优先在该链上找位；无空闲页则 CreateNewPageHandle。</p>
+ *
+ * <p><b>与 BufferPool 约定：</b>FetchPageHandle 会 Pin 页；操作完成后必须 unpin_page(..., is_dirty)。</p>
+ *
+ * @see RecordFileHeader
+ * @see RecordPageHandle
+ * @see BitMap
+ * @see RID
  */
 public class RecordFileHandle {
     DiskManager diskManager;
     BufferPool bufferPool;
+    /** data 文件相对路径，如 "student/data"。 */
     String filename;
+    /** 指向 Page 0 中 RecordFileHeader 的视图（OpenFile 时从缓冲池 Page 0 解析）。 */
     RecordFileHeader fileHeader;
 
     public RecordFileHandle(DiskManager diskManager, BufferPool bufferPool, String filename, RecordFileHeader header)
@@ -42,30 +48,16 @@ public class RecordFileHandle {
         this.fileHeader = header;
     }
 
-    /**
-     * 获取记录文件的头部信息。
-     *
-     * @return 返回当前记录文件的头部对象 {@link RecordFileHeader}。
-     */
     public RecordFileHeader getFileHeader() {
         return fileHeader;
     }
 
-    /**
-     * 获取记录文件的文件名。
-     *
-     * @return 文件名字符串
-     */
     public String getFilename() {
         return filename;
     }
 
     /**
-     * 检查指定的记录 ID 是否存在于记录文件中。
-     *
-     * @param rid 记录 ID，包含页面编号和槽编号。
-     * @return 如果记录存在，则返回 true；否则返回 false。
-     * @throws DBException 如果在获取页面句柄时发生数据库异常。
+     * 判断 RID 对应 slot 是否在位图中标记为占用。
      */
     public boolean IsRecord(RID rid) throws DBException {
         RecordPageHandle page_handle = FetchPageHandle(rid.pageNum);
@@ -73,11 +65,9 @@ public class RecordFileHandle {
     }
 
     /**
-     * 根据给定的记录标识符 (RID) 获取相应的记录。
+     * 按 RID 读取一条记录。
      *
-     * @param rid 记录标识符，包含页面编号和槽编号。
-     * @return 返回对应的记录对象。
-     * @throws DBException 如果在获取记录过程中发生数据库异常。
+     * <p>FetchPageHandle → getSlot → 包装为 Record → unpin（只读，is_dirty=false）。</p>
      */
     public Record GetRecord(RID rid) throws DBException {
         RecordPageHandle handle = FetchPageHandle(rid.pageNum);
@@ -87,20 +77,21 @@ public class RecordFileHandle {
     }
 
     /**
-     * 向记录文件中插入一条记录。
+     * 插入一条定长记录，返回新分配的 RID。
      *
-     * @param buf 包含要插入记录的字节缓冲区
-     * @return 插入记录的 RID（记录标识符）
-     * @throws DBException      数据库异常
-     * @throws RuntimeException 如果文件损坏，抛出运行时异常
-     * 
-     *                          此方法首先创建一个记录页面句柄，并查找可以插入记录的槽位。如果没有可用的槽位，抛出异常。然后，将字节缓冲区中的数据写入找到的槽位，
-     *                          并更新位图和页面头信息。如果页面已满，更新文件头以指向下一个空闲页面。最后，解除页面的固定状态并返回新插入记录的RID。
+     * <p><b>流程：</b></p>
+     * <ol>
+     *   <li>create_page_handle：取 firstFreePage 或新建页</li>
+     *   <li>BitMap.firstBit(false, ...) 找第一个空闲 slot</li>
+     *   <li>写入 slot 数据，BitMap.set 标记占用，num_records++</li>
+     *   <li>若页满，更新 fileHeader.firstFreePage 为下一空闲页</li>
+     *   <li>unpin_page(..., true) 标记脏页</li>
+     * </ol>
      */
     public RID InsertRecord(ByteBuf buf) throws DBException {
         RecordPageHandle pageHandle = create_page_handle();
+        // 找第一个 bit=0 的空闲 slot
         int slotNum = BitMap.firstBit(false, pageHandle.bitmap, fileHeader.getNumberOfRecordsPrePage());
-        // array must less than the number of records per page
         if (slotNum == fileHeader.getNumberOfRecordsPrePage()) {
             throw new RuntimeException("THE FILE IS DAMAGED, PLEASE DELETE THE DIR AND RUN IT AGAIN");
         }
@@ -110,6 +101,7 @@ public class RecordFileHandle {
         BitMap.set(pageHandle.bitmap, slotNum);
         pageHandle.pageHdr.setNumberOfRecords(pageHandle.pageHdr.getNumberOfRecords() + 1);
 
+        // 本页 slot 已满：从空闲链表中移除，firstFreePage 指向下一页
         if (pageHandle.pageHdr.getNumberOfRecords() == fileHeader.getNumberOfRecordsPrePage()) {
             fileHeader.setFirstFreePage(pageHandle.pageHdr.getNextFreePageNo());
         }
@@ -120,10 +112,8 @@ public class RecordFileHandle {
     }
 
     /**
-     * 删除指定 RID 的记录。
-     *
-     * @param rid 要删除的记录标识符
-     * @throws DBException 如果在删除过程中发生数据库异常
+     * 删除记录：BitMap.reset 释放 slot，num_records--，unpin 脏页。
+     * 注意：本实现未将释放 slot 的页重新链入 firstFreePage（简化版）。
      */
     public void DeleteRecord(RID rid) throws DBException {
 
@@ -133,13 +123,7 @@ public class RecordFileHandle {
         bufferPool.unpin_page(pageHandle.page.position, true);
     }
 
-    /**
-     * 更新指定记录的内容。
-     *
-     * @param rid 记录标识符，包含页面编号和槽编号。
-     * @param buf 包含新记录数据的字节缓冲区。
-     * @throws DBException 如果在更新过程中发生数据库异常。
-     */
+    /** 原地更新 slot 内容（RID 不变）。 */
     public void UpdateRecord(RID rid, ByteBuf buf) throws DBException {
         RecordPageHandle pageHandle = FetchPageHandle(rid.pageNum);
         ByteBuf slot = pageHandle.getSlot(rid.slotNum);
@@ -149,11 +133,9 @@ public class RecordFileHandle {
     }
 
     /**
-     * 从记录文件中获取指定页面的页面句柄。
+     * 按 page_id 从 BufferPool 取页并构造 RecordPageHandle。
      *
-     * @param pageId 要获取的页面的 ID。
-     * @return 返回对应页面的 RecordPageHandle。
-     * @throws DBException 如果页面 ID 超出范围或页面无法从缓冲池中获取。
+     * <p>pageId 对应磁盘 offset = pageId × 4096；FetchPage 会 Pin 页（调用方负责 unpin）。</p>
      */
     public RecordPageHandle FetchPageHandle(int pageId) throws DBException {
         if (pageId > fileHeader.getNumberOfPages()) {
@@ -167,29 +149,25 @@ public class RecordFileHandle {
         return new RecordPageHandle(fileHeader, page);
     }
 
+    /** 显式 unpin 指定页（SeqScan 等长时间持页场景使用）。 */
     public void UnpinPageHandle(int pageId, boolean is_dirty) throws DBException {
         bufferPool.unpin_page(new PagePosition(filename, pageId), is_dirty);
     }
 
     /**
-     * 创建一个新的记录页面句柄。
-     * 
-     * 此方法从缓冲池中分配一个新页面，并初始化该页面的位图和头信息。
-     * 更新文件头以反映新页面的添加，并设置新页面的编号和下一个空闲页面编号。
-     * 
-     * @return 新创建的记录页面句柄
-     * @throws DBException 如果在创建新页面时发生数据库异常
+     * 分配磁盘新页并初始化页头、bitmap、文件头。
+     *
+     * <p>BufferPool.NewPage → BitMap.init → 更新 numberOfPages 与 firstFreePage。</p>
      */
     public RecordPageHandle CreateNewPageHandle() throws DBException {
         Page newPage = bufferPool.NewPage(filename);
         RecordPageHandle pageHandle = new RecordPageHandle(fileHeader, newPage);
 
-        // Initialize the page
+        // 新页：bitmap 全 0，无后继空闲页
         BitMap.init(pageHandle.bitmap);
         pageHandle.pageHdr.setNumberOfRecords(0);
         pageHandle.pageHdr.setNextFreePageNo(RecordPageHeader.NO_NEXT_FREE_PAGE);
 
-        // Update the file header
         fileHeader.setNumberOfPages(fileHeader.getNumberOfPages() + 1);
         fileHeader.setFirstFreePage(newPage.getPageID());
 
@@ -197,11 +175,7 @@ public class RecordFileHandle {
     }
 
     /**
-     * 创建一个记录页面句柄。如果没有可用的空闲页面，则创建一个新页面句柄；
-     * 否则，返回第一个空闲页面的句柄。
-     *
-     * @return 返回一个记录页面句柄
-     * @throws DBException 如果在创建或获取页面句柄时发生数据库异常
+     * 为 Insert 选择目标页：无空闲链则新建；否则 Fetch firstFreePage。
      */
     private RecordPageHandle create_page_handle() throws DBException {
         if (fileHeader.getFirstFreePage() == RecordPageHeader.NO_NEXT_FREE_PAGE) {
@@ -212,9 +186,7 @@ public class RecordFileHandle {
     }
 
     /**
-     * 释放给定的记录页面句柄，并更新文件头中的空闲页面信息。
-     * 
-     * @param handle 要释放的记录页面句柄
+     * 将页链入空闲链表头（本项目中预留，Delete 后回收页可用）。
      */
     private void deletePageHandle(RecordPageHandle handle) {
         handle.pageHdr.setNextFreePageNo(fileHeader.getFirstFreePage());

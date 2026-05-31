@@ -25,14 +25,28 @@ import java.util.Map;
 import java.util.stream.Stream;
 
 /**
- * Batch runner for {@code demo/presentation.sql}. Useful for rehearsal and smoke testing before presentation.
- *
- * Usage:
+ * 答辩演示脚本批量执行器：按顺序跑 {@code demo/presentation.sql} 中的全部 SQL。
+ * <p>
+ * 【与 DBEntry 的区别】
+ * <ul>
+ *   <li>DBEntry：交互式 REPL，用户逐条输入 SQL。</li>
+ *   <li>DemoRunner：非交互，从文件读入多条语句，适合彩排和冒烟测试。</li>
+ * </ul>
+ * <p>
+ * 【用法】
+ * <pre>
  *   mvn -q compile exec:java -Dexec.mainClass=edu.sustech.cs307.DemoRunner
+ *   demo/run_demo.sh   # 脚本通常带 --fresh 清空 CS307-DB 后重跑
+ * </pre>
+ * <p>
+ * 默认会先 {@link #resetDatabase} 清空数据库目录，避免旧数据导致 TABLE_ALREADY_EXIST 等错误。
  */
 public class DemoRunner {
     public static final String DB_NAME = DBEntry.DB_NAME;
 
+    /**
+     * 入口：可选参数 {@code --no-fresh} 保留现有库；{@code --db path} 指定库目录；否则第一个非 -- 参数为 SQL 文件路径。
+     */
     public static void main(String[] args) throws Exception {
         Logger.getConfiguration().formatPattern("{date: HH:mm:ss.SSS} {level}: {message}").activate();
         Path sqlFile = Path.of("demo/presentation.sql");
@@ -53,6 +67,7 @@ public class DemoRunner {
             resetDatabase(dbRoot);
         }
 
+        // 初始化与 DBEntry 相同的子系统栈
         Map<String, Integer> diskManagerMeta = new HashMap<>(DiskManager.read_disk_manager_meta());
         DiskManager diskManager = new DiskManager(dbRoot.toString(), diskManagerMeta);
         BufferPool bufferPool = new BufferPool(DBEntry.POOL_SIZE, diskManager);
@@ -73,6 +88,10 @@ public class DemoRunner {
         Logger.info("Demo script finished successfully ({} statements).", statements.size());
     }
 
+    /**
+     * 单条 SQL 的执行路径与 DBEntry 一致：LogicalPlanner → PhysicalPlanner → Volcano 迭代 → FlushAllPages。
+     * DDL 在 LogicalPlanner 内执行完毕，operator 为 null 时直接 return。
+     */
     static void executeStatement(edu.sustech.cs307.system.DBManager dbManager, String sql) throws DBException {
         LogicalOperator operator = LogicalPlanner.resolveAndPlan(dbManager, sql);
         if (operator == null) {
@@ -93,6 +112,9 @@ public class DemoRunner {
         dbManager.getBufferPool().FlushAllPages("");
     }
 
+    /**
+     * 从 SQL 文件加载语句列表：按行读，跳过空行和 {@code --} 注释，以分号结尾切分语句。
+     */
     public static List<String> loadStatements(Path sqlFile) throws IOException {
         String content = Files.readString(sqlFile);
         List<String> statements = new ArrayList<>();
@@ -123,6 +145,7 @@ public class DemoRunner {
         return statements;
     }
 
+    /** 递归删除 dbRoot 下所有文件/目录后重建空目录，实现"全新库" */
     public static void resetDatabase(Path dbRoot) throws IOException {
         if (!Files.exists(dbRoot)) {
             Files.createDirectories(dbRoot);
