@@ -4,7 +4,7 @@
 > **项目路径**：`engine-project/`  
 > **数据目录**：`engine-project/CS307-DB/`  
 > **演示脚本**：`engine-project/demo/presentation.sql`（35 条 SQL）  
-> **最后更新**：2026-05-25
+> **最后更新**：2026-05-31（含第 17 节逐步演示手册）
 
 ---
 
@@ -26,6 +26,7 @@
 14. [测试与验收命令](#14-测试与验收命令)
 15. [术语表](#15-术语表)
 16. [附录：一条 SQL 的完整执行路径](#16-附录一条-sql-的完整执行路径)
+17. [现场逐步演示操作手册（命令 + 预期输出 + 讲解话术）](#17-现场逐步演示操作手册命令--预期输出--讲解话术)
 
 ---
 
@@ -219,6 +220,8 @@ SUSTech-DB-2/
 ---
 
 ## 4. 如何运行与演示
+
+> **答辩逐步操作、预期输出、讲解话术：见 [第 17 节](#17-现场逐步演示操作手册命令--预期输出--讲解话术)。**
 
 ### 4.1 环境要求
 
@@ -944,19 +947,20 @@ mvn test -Dtest=TransactionManagerTest
 
 ## 12. 建议演示流程（6–8 分钟）
 
-| 步骤 | 时长 | 内容 | SQL / 命令 |
-|------|------|------|------------|
-| 1 | 30s | 介绍架构 | 口头：SQL → Planner → 算子 → 存储 |
-| 2 | 30s | DDL | `SHOW TABLES;` `DESCRIBE t;` |
-| 3 | 1min | 基础查询 | `SELECT t.id, t.name FROM t WHERE t.age > 18;` |
-| 4 | 30s | EXPLAIN | `EXPLAIN SELECT ...` 讲三层算子 |
-| 5 | 1min | 聚合排序 | `SELECT t.age, max(t.gpa) FROM t GROUP BY t.age ORDER BY t.age;` |
-| 6 | 1min | JOIN | `t JOIN dept ON t.id = dept.did` |
-| 7 | 1min | 索引 | `CREATE INDEX` → `WHERE t.id = 5` → 对比 EXPLAIN |
-| 8 | 1min | 事务 | BEGIN → INSERT → ROLLBACK |
-| 9 | 30s | 收尾 | `./demo/run_demo.sh` 可一键复现 |
+> **完整逐步操作、预期输出、逐字讲解话术，见 [第 17 节](#17-现场逐步演示操作手册命令--预期输出--讲解话术)。**
 
-**或直接**： `./demo/run_demo.sh` 全程播放，主讲人同步解说关键点。
+| 步骤 | 时长 | 内容 | 对应 Task |
+|------|------|------|-----------|
+| 0 | 课前 | `./demo/run_demo.sh` 灌数据 | 准备 |
+| 1 | 30s | 架构口头介绍 | 全局 |
+| 2 | 30s | SHOW / DESCRIBE | Task 2 DDL |
+| 3 | 1min | SELECT + WHERE | Task 2 基础 |
+| 4 | 30s | EXPLAIN | Task 2 DDL |
+| 5 | 1min | GROUP BY / ORDER BY | Task 2 进阶 |
+| 6 | 1min | JOIN | Task 2 进阶 |
+| 7 | 1min | INDEX + EXPLAIN 对比 | Task 3 |
+| 8 | 1min | 事务 COMMIT / ROLLBACK | Task 4 |
+| 9 | 30s | 收尾 | Task 5 |
 
 ---
 
@@ -1080,6 +1084,617 @@ ProjectOperator
 ### 步骤 7：若无索引
 
 则保持 Filter + SeqScan，Filter 对每一行 `getValue("id")` 与 5 比较。
+
+---
+
+## 17. 现场逐步演示操作手册（命令 + 预期输出 + 讲解话术）
+
+本节是**答辩当天可直接照着做**的操作脚本。每一步包含：
+
+1. **在 Terminal 敲什么**（Shell 命令 或 `CS307-DB>` 里的 SQL）
+2. **应该看到什么**（关键输出）
+3. **讲解话术**（可以照着念，也可用自己的话）
+4. **若不对怎么办**
+
+---
+
+### 17.0 答辩前 30 分钟：必做检查
+
+#### 17.0.1 打开终端，进入项目
+
+```bash
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
+```
+
+#### 17.0.2 编译 + 跑通完整 demo（冒烟测试）
+
+```bash
+chmod +x demo/run_demo.sh
+./demo/run_demo.sh
+```
+
+**必须看到最后一行：**
+
+```
+Demo script finished successfully (35 statements).
+```
+
+若失败：先 `mvn -q compile` 看编译错误；或 `rm -rf CS307-DB && ./demo/run_demo.sh` 重来。
+
+> **说明**：`run_demo.sh` 会**自动清空** `CS307-DB/` 再执行 35 条 SQL，保证数据一致。答辩前跑一次，相当于把数据库灌好。
+
+#### 17.0.3（可选）跑单元测试
+
+```bash
+mvn test -Dtest=PresentationDemoTest,TransactionManagerTest,IndexTest
+```
+
+看到 `BUILD SUCCESS` 即可。
+
+#### 17.0.4 两种答辩演示方式（二选一）
+
+| 方式 | 适用场景 | 怎么启动 |
+|------|----------|----------|
+| **A. 交互式 CLI（推荐）** | 老师希望看到逐条 SQL、边讲边敲 | `mvn -q compile exec:java` |
+| **B. 一键脚本** | 时间紧、怕手滑 | `./demo/run_demo.sh` |
+
+下面 **17.1 是方式 A 的逐步脚本**（主推荐）；**17.2 是方式 B**。
+
+**方式 A 的前提**：建议先执行 `./demo/run_demo.sh` 灌好数据，再启动 CLI 做查询演示（避免现场插 35 行太慢）。若要从零建表，见 **17.1 步骤 0-B**。
+
+---
+
+### 17.1 方式 A：交互式 CLI 逐步演示（主推荐，约 8 分钟）
+
+#### 步骤 0-A：启动 CLI（课前已 run_demo 灌数据）
+
+**Terminal 输入：**
+
+```bash
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
+mvn -q compile exec:java
+```
+
+**预期输出（前几行）：**
+
+```
+INFO: Hello, This is CS307-DB!
+INFO: Initializing...
+INFO: CS307-DB>
+```
+
+**讲解话术：**
+
+> 各位老师好，这是我们组的 CS307 数据库引擎。这是命令行入口 `DBEntry`，用户在 `CS307-DB>` 后输入 SQL，引擎会解析、生成查询计划、通过算子执行，底层数据持久化在 `CS307-DB` 目录。  
+> 我们已准备好超过 30 行的测试数据，下面逐步演示各 Task 的功能。
+
+**若看到 `Running demo script`**：说明启动的是 DemoRunner，请用 `mvn -q compile exec:java`，不要加 DemoRunner 参数。
+
+---
+
+#### 步骤 0-B（可选）：从零建表（仅当没有现成数据时）
+
+**Terminal 先清空并灌数据（比现场 insert 35 行更快）：**
+
+```bash
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
+rm -rf CS307-DB
+./demo/run_demo.sh
+mvn -q compile exec:java
+```
+
+或在 CLI 里手动（最少 6 行，满足作业示例）：
+
+```sql
+create table t (id int, name char, age int, gpa float);
+insert into t (id, name, age, gpa) values (1, 'a', 18, 3.6), (2, 'b', 19, 3.65), (3, 'abb', 18, 3.86), (4, 'abc', 19, 2.34), (5, 'ef', 20, 3.25), (6, 'bbc', 21, 3.2);
+create table dept (did int, dname char);
+insert into dept values (1, 'cs'), (2, 'math'), (3, 'phys');
+```
+
+**若 `TABLE_ALREADY_EXIST`**：说明表已在，跳过 create，直接 `show tables;`。
+
+---
+
+#### 步骤 1：开场 + 架构（30 秒，不敲 SQL）
+
+**讲解话术（对着屏幕 / PPT / 文档架构图）：**
+
+> 整体流程是：SQL 字符串 → `LogicalPlanner` 生成逻辑计划 → `PhysicalPlanner` 转成物理算子 → Volcano 模型逐行执行 → 底层 `BufferPool` 和磁盘。  
+> Task 1 管存储和页替换；Task 2 管查询算子；Task 3 管 B+ 树索引和 IndexScan 优化；Task 4 管事务 snapshot；Task 5 是 CLI 和异常处理。
+
+---
+
+#### 步骤 2：DDL — SHOW TABLES / DESCRIBE（Task 2.1.1）
+
+**在 `CS307-DB>` 输入：**
+
+```sql
+show tables;
+```
+
+**预期输出：**
+
+```
+INFO: Tables
+INFO: ---------------------------
+INFO: t
+INFO: dept
+INFO: ---------------------------
+```
+
+**讲解话术：**
+
+> 这是 Task 2 的 DDL：`show tables` 从元数据 `meta_data.json` 列出所有表名。数据持久化在 `CS307-DB/`，重启后仍在。
+
+**接着输入：**
+
+```sql
+describe t;
+```
+
+**预期输出：**
+
+```
+INFO: | Field | Type |
+INFO: -----------------
+INFO: | id    | int  |
+INFO: | name  | char |
+INFO: | age   | int  |
+INFO: | gpa   | float |
+INFO: -----------------
+```
+
+**讲解话术：**
+
+> `describe` 返回列名和类型。框架里 `char` 定长 64 字节，对应作业里的字符串类型；`float` 是 8 字节浮点。
+
+---
+
+#### 步骤 3：基础查询 — 投影 + 过滤（Task 2.1.2）
+
+**输入：**
+
+```sql
+select t.id, t.name from t where t.age > 18;
+```
+
+**预期输出（格式类似，行数较多）：**
+
+```
+INFO: |     t.id      |    t.name     |
+INFO: +───────────────+───────────────+
+INFO: |       2       |       b       |
+INFO: +───────────────+───────────────+
+INFO: |       4       |      abc      |
+...（多行，所有行的 age 都 > 18）
+```
+
+**讲解话术：**
+
+> 这条 SQL 对应三个算子：`SeqScan` 读表 → `Filter` 过滤 age>18 → `Project` 只输出 id 和 name。  
+> 执行方式是 Volcano 流水线：外层每次向里层「要一行」，不是先扫完全表再过滤。  
+> 底层 `SeqScan` 通过 `BufferPool` 读页，Task 1 的 LRU 决定内存满时踢哪一页。
+
+**指着表格说：** 只有两列，说明 Project 生效；行里 age 都大于 18，说明 Filter 生效。
+
+---
+
+#### 步骤 4：EXPLAIN 查询计划（Task 2.1.1）
+
+**输入：**
+
+```sql
+explain select t.id, t.name from t where t.age > 18;
+```
+
+**预期输出（正好 3 行，顺序固定）：**
+
+```
+INFO: ProjectOperator(selectItems=[t.id, t.name])
+INFO: LogicalFilterOperator(condition = t.age > 18)
+INFO: TableScanOperator(table = t)
+```
+
+**讲解话术：**
+
+> `EXPLAIN` 只打印逻辑计划，不返回数据。从上到下读：最上面 Project 选列，中间 Filter 是 WHERE，最下面 TableScan 读表 t。  
+> 执行时 TableScan 对应物理算子 `SeqScanOperator`。  
+> 注意：只有 SQL 里写了 WHERE，才会有 Filter；没有 WHERE 时 Filter 不会出现。
+
+---
+
+#### 步骤 5：COUNT + 复杂 WHERE（Task 2.1.3）
+
+**输入：**
+
+```sql
+select count(*) from t where t.age >= 18 and t.gpa >= 3.0;
+```
+
+**预期输出：**
+
+```
+INFO: |   .COUNT(*)   |
+INFO: +───────────────+
+INFO: |      31       |
+INFO: +───────────────+
+```
+
+**讲解话术：**
+
+> COUNT 由 `AggregateOperator` 实现，支持 AND 条件。先 Filter 再聚合，结果是 31 行满足条件。我们 demo 脚本里一共 35 行，说明过滤有效。
+
+---
+
+#### 步骤 6：聚合 + GROUP BY + ORDER BY（Task 2.2 进阶）
+
+**输入：**
+
+```sql
+select max(t.age) from t;
+```
+
+**预期：一行 `21`**
+
+**讲解话术：** 无 GROUP BY 时，全表聚合成一行，max(age)=21。
+
+**输入：**
+
+```sql
+select t.age, count(*) from t group by t.age;
+```
+
+**预期：4 行分组（age 18/19/20/21，count 分别约 10/9/8/8）**
+
+**输入：**
+
+```sql
+select t.age, max(t.gpa) from t group by t.age order by t.age;
+```
+
+**预期：4 行，按 age 升序，例如 age=18 时 max(gpa)=3.86**
+
+**讲解话术：**
+
+> 进阶部分：`AggregateOperator` 用 HashMap 按 GROUP BY 键分组；`SortOperator` 在聚合结果上 ORDER BY。  
+> 算子顺序是 Scan → Filter → Aggregate → Sort。
+
+---
+
+#### 步骤 7：IN / EXISTS / ALTER（Task 2.2 进阶）
+
+**输入：**
+
+```sql
+select t.id, t.name from t where t.id in (1, 3, 5);
+```
+
+**预期：3 行（id=1,3,5）**
+
+**输入：**
+
+```sql
+select t.id from t where exists (select 1 from dept where dept.did = t.id);
+```
+
+**预期：3 行（id=1,2,3）**
+
+**讲解话术：**
+
+> IN 和 EXISTS 由 `ExpressionEvaluator` 实现；相关子查询用 `CorrelatedTuple` 把外层列和内层列合并。
+
+**输入：**
+
+```sql
+alter table t add column remark char;
+describe t;
+alter table t drop column remark;
+```
+
+**预期：** describe 中间多一列 remark，drop 后恢复 4 列。
+
+**讲解话术：** ALTER 更新元数据和 record 定长；DROP COLUMN 会删掉该列上的索引（若有）。
+
+---
+
+#### 步骤 8：Nested Loop Join（Task 2.2 进阶）
+
+**输入：**
+
+```sql
+select t.id, t.name, dept.dname from t join dept on t.id = dept.did where t.age > 18;
+```
+
+**预期输出（关键一行）：**
+
+```
+INFO: |       2       |       b       |     math      |
+```
+
+（通常只有 id=2 同时满足 join 和 age>18）
+
+**讲解话术：**
+
+> JOIN 用 Nested Loop Join：外层左表每一行，内层扫右表，合并成 `JoinTuple`，再由 Filter 应用 ON 和 WHERE。  
+> 复杂度 O(n×m)，适合小表演示。计划里会有 `LogicalJoinOperator`。
+
+---
+
+#### 步骤 9：B+ 树索引 + IndexScan（Task 3）
+
+**输入：**
+
+```sql
+create index idx_t_id on t (id);
+```
+
+**预期：**
+
+```
+INFO: Successfully created index: idx_t_id on t(id)
+```
+
+**输入：**
+
+```sql
+show index idx_t_id;
+```
+
+**预期（键列表，35 个 id）：**
+
+```
+INFO: {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35]}
+```
+
+**讲解话术：**
+
+> Task 3：B+ 树在内存中维护「id → RID」映射。`SHOW INDEX` 打印索引键。INSERT 时也会自动维护索引。
+
+**输入：**
+
+```sql
+explain select t.id, t.name from t where t.id = 5;
+```
+
+**预期（2 行，已无 Filter + TableScan）：**
+
+```
+INFO: ProjectOperator(selectItems=[t.id, t.name])
+INFO: LogicalIndexScanOperator
+```
+
+> 若 PlanPrinter 升级，也可能看到 `IndexScanOperator(table=t, index=idx_t_id, condition=id = 5)` 这类更详细的行。关键是：**不再出现 TableScanOperator + Filter**，说明优化器把等值条件改成了索引扫描。
+
+**接着输入：**
+
+```sql
+select t.id, t.name from t where t.id = 5;
+```
+
+**预期：一行 `5 | ef`**
+
+**讲解话术：**
+
+> `IndexScanOptimizer` 识别 `id = 常量` 且有索引，把全表扫描换成 `BPlusTreeIndexScanOperator`：先在 B+ 树查 RID，再读一行数据，不用扫 35 行。  
+> 对比刚才 `age > 18` 仍走 TableScan，因为不是等值或没有索引。
+
+**若索引已存在报 duplicate**：说明之前建过，跳过 create，直接 explain/select。
+
+---
+
+#### 步骤 10：UPDATE（Task 2 基础）
+
+**输入：**
+
+```sql
+update t set t.name = 'updated' where t.id = 1;
+select t.id, t.name from t where t.id = 1;
+```
+
+**预期：**
+
+```
+INFO: |update.numberOfUpdatedRows|
+INFO: |       1       |
+...
+INFO: |       1       |    updated    |
+```
+
+**讲解话术：**
+
+> UPDATE 走 `UpdateOperator`，定位行后写回磁盘并更新索引（若改了索引列）。修改会 mark dirty page，最终 Flush 到 `t/data`。
+
+---
+
+#### 步骤 11：事务 COMMIT（Task 4）
+
+**输入（逐条，每条回车后等输出）：**
+
+```sql
+begin;
+insert into t (id, name, age, gpa) values (99, 'txn', 22, 3.99);
+select t.id, t.name from t where t.id = 99;
+commit;
+select t.id, t.name from t where t.id = 99;
+```
+
+**预期：**
+
+- insert 显示 `insert.numberOfInsertRows | 1`
+- 两次 select 都能看到 `99 | txn`
+
+**讲解话术：**
+
+> Task 4：`BEGIN` 时对整个 `CS307-DB` 目录做 snapshot。事务内 INSERT 可见；`COMMIT` 刷盘并删除 snapshot，数据永久保留。
+
+---
+
+#### 步骤 12：事务 ROLLBACK（Task 4）
+
+**输入：**
+
+```sql
+begin;
+insert into t (id, name, age, gpa) values (100, 'rollback_me', 23, 2.0);
+rollback;
+select t.id, t.name from t where t.id = 100;
+```
+
+**预期：**
+
+- insert 成功 1 行
+- rollback 后 select **无数据行**（只有空表框或表头）
+
+**讲解话术：**
+
+> `ROLLBACK` 用 BEGIN 时的 snapshot 覆盖当前目录，并 `clearAllPages` 清空 BufferPool，避免内存脏页。id=100 的行被撤销。  
+> savepoint 设计是栈式 snapshot，测试见 `TransactionManagerTest`。
+
+---
+
+#### 步骤 13：收尾（30 秒）
+
+**输入：**
+
+```sql
+exit
+```
+
+**讲解话术：**
+
+> 以上是 Task 2 查询、Task 3 索引、Task 4 事务的演示。Task 1 的 BufferPool 和 LRU 在每次读页时间接工作，单元测试 `LRUReplacerTest` 已通过。  
+> 完整 35 条 SQL 可用 `./demo/run_demo.sh` 一键复现。谢谢老师，我们可以回答 Questions。
+
+---
+
+### 17.2 方式 B：一键脚本演示（备用，约 3 分钟播放 + 5 分钟讲解）
+
+适合：时间紧、或交互 CLI 不稳定。
+
+#### 步骤 B-1：Terminal 输入
+
+```bash
+cd "/Users/rickysun/Documents/02 STUDY/DB/SUSTech-DB-2/engine-project"
+./demo/run_demo.sh
+```
+
+脚本会**自动清空** `CS307-DB/` 并顺序执行 `presentation.sql` 全部 35 条。
+
+#### 步骤 B-2：播放时指着日志解说
+
+每条 SQL 前有标记，例如：
+
+```
+INFO: >>> [7] SELECT t.id, t.name FROM t WHERE t.age > 18
+```
+
+**建议暂停讲解的关键帧：**
+
+| 日志 `[n]` | 讲什么 |
+|------------|--------|
+| [3] SHOW TABLES | DDL |
+| [4] DESCRIBE | 表结构 |
+| [5] INSERT 35 rows | 满足 30+ 行要求 |
+| [7] age > 18 | Filter + Project |
+| [9] count(*) | 聚合 |
+| [11]-[12] GROUP BY / ORDER BY | 进阶聚合 |
+| [14]-[16] IN / EXISTS | 子查询 |
+| [17]-[19] ALTER | DDL 变更 |
+| [20] EXPLAIN | 三层计划 |
+| [21] JOIN | NLJ |
+| [22]-[24] INDEX | B+ 树 + 点查 |
+| [25]-[26] UPDATE | 写操作 |
+| [27]-[31] BEGIN/COMMIT | 事务提交 |
+| [32]-[35] ROLLBACK | 事务回滚 |
+
+#### 步骤 B-3：必须看到的结束语
+
+```
+Demo script finished successfully (35 statements).
+```
+
+**讲解话术（脚本跑完）：**
+
+> 脚本一次性跑完 35 条语句，覆盖 DDL、DML、JOIN、索引、事务。与交互 CLI 使用同一套 `LogicalPlanner` 和 `PhysicalPlanner`。
+
+---
+
+### 17.3 逐步对照表（35 条 SQL 全清单）
+
+| # | SQL 摘要 | 预期结果要点 | 对应 Task | 是否建议在答辩 live 演示 |
+|---|----------|--------------|-----------|-------------------------|
+| 1 | CREATE TABLE t | Successfully created table: t | 2 | 可选（通常课前灌好） |
+| 2 | CREATE TABLE dept | Successfully created table: dept | 2 | 可选 |
+| 3 | SHOW TABLES | t, dept | 2 DDL | **推荐** |
+| 4 | DESCRIBE t | 4 列 id/name/age/gpa | 2 DDL | **推荐** |
+| 5 | INSERT 35 rows | insertRows=35 | 2 | 脚本/auto，live 跳过 |
+| 6 | INSERT dept 3 rows | insertRows=3 | 2 | 可选 |
+| 7 | age > 18 | 多行，2 列 | 2 基础 | **推荐** |
+| 8 | OR 条件 | 多行 | 2 基础 | 可选 |
+| 9 | count(*) | 31 | 2.1.3 | **推荐** |
+| 10 | max(age) | 21 | 2 进阶 | **推荐** |
+| 11 | GROUP BY age | 4 组 | 2 进阶 | 可选 |
+| 12 | GROUP BY + ORDER BY | 4 行有序 | 2 进阶 | **推荐** |
+| 13 | ORDER BY id DESC | 35 行倒序 | 2 进阶 | 可选 |
+| 14 | IN (1,3,5) | 3 行 | 2 进阶 | 可选 |
+| 15 | NOT IN | 多行 | 2 进阶 | 可选 |
+| 16 | EXISTS | id 1,2,3 | 2 进阶 | 可选 |
+| 17-19 | ALTER ADD/DROP | describe 列变化 | 2 进阶 | 可选 |
+| 20 | EXPLAIN | 3 行计划 | 2 DDL | **必演示** |
+| 21 | JOIN | 至少 1 行 (2,b,math) | 2 进阶 | **推荐** |
+| 22 | CREATE INDEX | Successfully created | 3 | **推荐** |
+| 23 | SHOW INDEX | {1..35} | 3 | **推荐** |
+| 24 | id = 5 | 一行 ef | 3 | **推荐** |
+| 25-26 | UPDATE + SELECT | updated | 2 | **推荐** |
+| 27-31 | BEGIN/COMMIT/99 | 99 保留 | 4 | **推荐** |
+| 32-35 | BEGIN/ROLLBACK/100 | 100 消失 | 4 | **必演示** |
+
+---
+
+### 17.4 常见现场问题与救场
+
+| 现象 | 原因 | 救场命令 / 说法 |
+|------|------|------------------|
+| `TABLE_ALREADY_EXIST` | 表已存在 | 「数据已持久化，我跳过建表直接查询」→ `show tables;` |
+| 启动后跑 demo 不是 CLI | 用了 DemoRunner | 改用 `mvn -q compile exec:java` |
+| SELECT 无输出框 | 结果 0 行 | 正常（如 rollback 后 id=100）；口头说明 |
+| 单行列结果表框不完整 | 显示 bug，非逻辑错误 | 「单行结果边框已知小问题，数据正确」 |
+| 索引已存在 | 重复 CREATE INDEX | 跳过 create，直接 `select ... where id=5` |
+| 程序卡住 | 等输入 | 确认在 `CS307-DB>` 后输入 SQL 并回车 |
+| 想重置 | 数据乱了 | 新开终端：`rm -rf CS307-DB && ./demo/run_demo.sh` |
+
+---
+
+### 17.5 Task 1 无 SQL 演示时怎么说（30 秒口头）
+
+现场通常不演示 LRU 代码，可这样说：
+
+> Task 1 我们实现了 BufferPool 和 LRU/Clock 页替换。每次 SeqScan 读页时，若内存没有该页，BufferPool 选 victim 帧；LRU 淘汰最久未使用的 unpinned 页；dirty 页写回后再替换。单元测试 `LRUReplacerTest` 和 `ClockReplacerTest` 已通过。
+
+**若老师要求看测试：**
+
+```bash
+cd engine-project
+mvn test -Dtest=LRUReplacerTest,ClockReplacerTest
+```
+
+---
+
+### 17.6 完整讲解稿（8 分钟版，可一人念完）
+
+> （0:00）各位老师好，我们是 XX 组。这是 CS307 简易数据库引擎，CLI 入口是 DBEntry，数据在 CS307-DB 目录持久化。  
+> （0:30）整体架构：SQL → LogicalPlanner → PhysicalPlanner → Volcano 算子 → BufferPool 磁盘。  
+> （1:00）先看 DDL：`show tables` 有 t 和 dept；`describe t` 四列。我们准备了 35 行测试数据。  
+> （1:30）基础查询：`select id,name where age>18`，算子是 SeqScan + Filter + Project，流水线逐行执行。  
+> （2:00）`explain` 打印逻辑计划三层：Project、Filter、TableScan。  
+> （2:30）COUNT 和 GROUP BY/ORDER BY 由 AggregateOperator 和 SortOperator 完成。  
+> （3:30）JOIN 用 Nested Loop Join；IN/EXISTS 用 ExpressionEvaluator。  
+> （4:30）索引：`create index` 建 B+ 树；`where id=5` 走 IndexScan，只读一行。  
+> （5:30）UPDATE 修改持久化到磁盘。  
+> （6:00）事务：BEGIN 拍 snapshot；COMMIT 保留；ROLLBACK 撤销。  
+> （7:00）Task 1 LRU 在 BufferPool 读页时工作，测试已通过。  
+> （7:30）完整 demo 可用 run_demo.sh 复现。谢谢老师。
 
 ---
 
